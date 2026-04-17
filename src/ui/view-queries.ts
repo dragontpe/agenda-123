@@ -1,10 +1,10 @@
 // Agenda 123 — read-path queries for views
 //
-// Phase 1b scope: list all non-trashed items with their assignments.
-// Phase 2 will add view filter/section application.
+// Phase 2: view-aware queries. Filter + sections applied.
 
 import type { DBAdapter } from '../engine/db-adapter.js';
 import { SYSTEM_CATEGORIES } from '../engine/types.js';
+import { synthesizeReverseQueryAssignments } from '../engine/reverse-query.js';
 
 export interface ItemAssignment {
   category_id: number;
@@ -22,30 +22,46 @@ export interface ItemWithAssignments {
   assignments: ItemAssignment[];
 }
 
-export async function getAllActiveItems(
-  db: DBAdapter
-): Promise<ItemWithAssignments[]> {
-  const items = await db.select<{
+export interface ViewMeta {
+  id: number;
+  name: string;
+  type: 'standard' | 'datebook';
+}
+
+export interface SectionData {
+  /** null for the implicit "Other" catch-all section and for the fallback
+   *  single-section view when no sections are defined. */
+  category_id: number | null;
+  label: string;
+  items: ItemWithAssignments[];
+}
+
+export interface SectionedView {
+  view: ViewMeta;
+  sections: SectionData[];
+}
+
+// ─── View listing ──────────────────────────────────────────────────────────
+
+export async function listViews(db: DBAdapter): Promise<ViewMeta[]> {
+  const rows = await db.select<{
     id: number;
-    text: string;
-    note: string | null;
-    entry_date: number | null;
-    when_date: number | null;
-    done_date: number | null;
-  }>(
-    `SELECT i.id, i.text, i.note, i.entry_date, i.when_date, i.done_date
-       FROM items i
-      WHERE NOT EXISTS (
-              SELECT 1 FROM assignments
-               WHERE item_id = i.id AND category_id = ?)
-      ORDER BY i.entry_date DESC, i.id DESC`,
-    [SYSTEM_CATEGORIES.TRASH]
-  );
+    name: string;
+    type: 'standard' | 'datebook';
+  }>('SELECT id, name, type FROM views ORDER BY sort_order, id');
+  return rows;
+}
 
-  if (items.length === 0) return [];
+// ─── Assignments fetch (shared helper) ─────────────────────────────────────
 
-  const ids = items.map((i) => i.id);
-  const placeholders = ids.map(() => '?').join(',');
+async function fetchAssignmentsForItems(
+  db: DBAdapter,
+  itemIds: number[]
+): Promise<Map<number, ItemAssignment[]>> {
+  const result = new Map<number, ItemAssignment[]>();
+  if (itemIds.length === 0) return result;
+
+  const placeholders = itemIds.map(() => '?').join(',');
   const rows = await db.select<{
     item_id: number;
     category_id: number;
@@ -58,15 +74,14 @@ export async function getAllActiveItems(
       WHERE a.item_id IN (${placeholders})
         AND c.is_system = 0
       ORDER BY a.rowid`,
-    ids
+    itemIds
   );
 
-  const byItem = new Map<number, ItemAssignment[]>();
   for (const r of rows) {
-    let arr = byItem.get(r.item_id);
+    let arr = result.get(r.item_id);
     if (!arr) {
       arr = [];
-      byItem.set(r.item_id, arr);
+      result.set(r.item_id, arr);
     }
     arr.push({
       category_id: r.category_id,
@@ -74,24 +89,187 @@ export async function getAllActiveItems(
       explicit: r.explicit === 1,
     });
   }
-
-  return items.map((it) => ({
-    ...it,
-    assignments: byItem.get(it.id) ?? [],
-  }));
+  return result;
 }
 
-export async function createItemAndProcess(
+// ─── Sectioned view query ──────────────────────────────────────────────────
+
+export async function getSectionedView(
   db: DBAdapter,
-  processItem: (id: number, changes: { kind: 'text' }[]) => Promise<void>,
-  text: string
+  viewId: number
+): Promise<SectionedView | null> {
+  const views = await db.select<{
+    id: number;
+    name: string;
+    type: 'standard' | 'datebook';
+  }>('SELECT id, name, type FROM views WHERE id = ?', [viewId]);
+  const view = views[0];
+  if (!view) return null;
+
+  // Filters
+  const filters = await db.select<{
+    category_id: number;
+    include: number;
+    filter_type: string;
+  }>(
+    `SELECT category_id, include, filter_type FROM view_filters
+      WHERE view_id = ? AND filter_type = 'assignment'`,
+    [viewId]
+  );
+  const positiveCats = filters.filter((f) => f.include === 1).map((f) => f.category_id);
+  const negativeCats = filters.filter((f) => f.include === 0).map((f) => f.category_id);
+
+  // Sections (in defined order)
+  const sectionRows = await db.select<{
+    id: number;
+    category_id: number | null;
+    label: string | null;
+    sort_order: number;
+  }>(
+    `SELECT id, category_id, label, sort_order FROM view_sections
+      WHERE view_id = ? ORDER BY sort_order, id`,
+    [viewId]
+  );
+
+  // Build SQL to fetch matching items
+  const conditions: string[] = [
+    // Never show trashed
+    `NOT EXISTS (SELECT 1 FROM assignments WHERE item_id = i.id AND category_id = ?)`,
+  ];
+  const params: unknown[] = [SYSTEM_CATEGORIES.TRASH];
+
+  for (const cat of positiveCats) {
+    conditions.push(
+      `EXISTS (SELECT 1 FROM assignments WHERE item_id = i.id AND category_id = ?)`
+    );
+    params.push(cat);
+  }
+  for (const cat of negativeCats) {
+    conditions.push(
+      `NOT EXISTS (SELECT 1 FROM assignments WHERE item_id = i.id AND category_id = ?)`
+    );
+    params.push(cat);
+  }
+
+  const sql = `
+    SELECT i.id, i.text, i.note, i.entry_date, i.when_date, i.done_date
+      FROM items i
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY i.entry_date DESC, i.id DESC
+  `;
+  const items = await db.select<{
+    id: number;
+    text: string;
+    note: string | null;
+    entry_date: number | null;
+    when_date: number | null;
+    done_date: number | null;
+  }>(sql, params);
+
+  const assignmentsByItem = await fetchAssignmentsForItems(
+    db,
+    items.map((i) => i.id)
+  );
+
+  const enriched: ItemWithAssignments[] = items.map((i) => ({
+    ...i,
+    assignments: assignmentsByItem.get(i.id) ?? [],
+  }));
+
+  // Group into sections
+  const sections: SectionData[] = [];
+
+  if (sectionRows.length === 0) {
+    // No sections defined → single catch-all
+    sections.push({
+      category_id: null,
+      label: 'All items',
+      items: enriched,
+    });
+  } else {
+    // Resolve labels via category names
+    const catIds = sectionRows
+      .map((s) => s.category_id)
+      .filter((id): id is number => id !== null);
+    const catNames = new Map<number, string>();
+    if (catIds.length > 0) {
+      const ph = catIds.map(() => '?').join(',');
+      const rows = await db.select<{ id: number; name: string }>(
+        `SELECT id, name FROM categories WHERE id IN (${ph})`,
+        catIds
+      );
+      for (const r of rows) catNames.set(r.id, r.name);
+    }
+
+    const sectionCategoryIds = new Set<number>(catIds);
+
+    for (const s of sectionRows) {
+      const label =
+        s.label ??
+        (s.category_id !== null ? catNames.get(s.category_id) ?? '?' : 'Section');
+      const members = enriched.filter(
+        (it) =>
+          s.category_id !== null &&
+          it.assignments.some((a) => a.category_id === s.category_id)
+      );
+      sections.push({ category_id: s.category_id, label, items: members });
+    }
+
+    // "Other" — items that pass the filter but match NO defined section
+    const other = enriched.filter(
+      (it) => !it.assignments.some((a) => sectionCategoryIds.has(a.category_id))
+    );
+    if (other.length > 0) {
+      sections.push({ category_id: null, label: 'Other', items: other });
+    }
+  }
+
+  return {
+    view: { id: view.id, name: view.name, type: view.type },
+    sections,
+  };
+}
+
+// ─── Item mutations ────────────────────────────────────────────────────────
+
+export async function createItemInView(
+  db: DBAdapter,
+  processItem: (
+    id: number,
+    changes: { kind: 'text' | 'assigned'; categoryId?: number }[]
+  ) => Promise<void>,
+  text: string,
+  viewId: number,
+  sectionCategoryId: number | null
 ): Promise<number> {
-  const result = await db.execute(
+  // 1. Insert item
+  const r = await db.execute(
     'INSERT INTO items (text, entry_date) VALUES (?, unixepoch())',
     [text]
   );
-  const id = result.lastInsertId;
-  await processItem(id, [{ kind: 'text' }]);
+  const id = r.lastInsertId;
+
+  // 2. Reverse query — synthesize explicit assignments from view context
+  const synthesized = await synthesizeReverseQueryAssignments(
+    db,
+    viewId,
+    sectionCategoryId
+  );
+
+  const changeEvents: { kind: 'text' | 'assigned'; categoryId?: number }[] = [];
+  for (const catId of synthesized) {
+    await db.execute(
+      `INSERT INTO assignments (item_id, category_id, explicit)
+       VALUES (?, ?, 1)
+       ON CONFLICT(item_id, category_id) DO UPDATE SET explicit = 1`,
+      [id, catId]
+    );
+    changeEvents.push({ kind: 'assigned', categoryId: catId });
+  }
+  changeEvents.push({ kind: 'text' });
+
+  // 3. Fire the engine with all the seeded changes
+  await processItem(id, changeEvents);
   return id;
 }
 

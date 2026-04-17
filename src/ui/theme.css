@@ -85,7 +85,41 @@ html, body, #root {
   height: 100%;
 }
 
-/* ── Entry row ─────────────────────────────────────────── */
+/* ── View switcher (tabs) ──────────────────────────────── */
+
+.view-switcher {
+  display: flex;
+  gap: 2px;
+  padding: 0 18px;
+  background: var(--bg-pane);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.view-tab {
+  background: transparent;
+  border: none;
+  padding: 10px 14px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--fg-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+}
+
+.view-tab:hover {
+  color: var(--fg);
+}
+
+.view-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+/* ── Entry row (legacy top-level — kept for single-section fallback) ───── */
 
 .entry {
   display: flex;
@@ -142,6 +176,61 @@ html, body, #root {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+/* ── Section block ─────────────────────────────────────── */
+
+.section-block {
+  margin-top: 18px;
+}
+
+.section-block:first-child {
+  margin-top: 4px;
+}
+
+.section-header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-strong);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.section-dot {
+  color: var(--accent);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.section-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--fg-faint);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.section-entry {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.section-input {
+  font-size: 15px;
+  padding: 2px 0;
 }
 
 /* ── Item row ──────────────────────────────────────────── */

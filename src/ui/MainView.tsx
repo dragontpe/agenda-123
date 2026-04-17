@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { DBAdapter } from '../engine/db-adapter.js';
 import type { RuleEngine } from '../engine/index.js';
-import { ItemRow } from './ItemRow.js';
+import { Section } from './Section.js';
 import {
-  createItemAndProcess,
-  getAllActiveItems,
+  createItemInView,
+  getSectionedView,
+  listViews,
   trashItem,
-  type ItemWithAssignments,
+  type SectionedView,
+  type ViewMeta,
 } from './view-queries.js';
+import { ViewSwitcher } from './ViewSwitcher.js';
 
 interface Props {
   db: DBAdapter;
@@ -15,40 +18,50 @@ interface Props {
 }
 
 export function MainView({ db, engine }: Props) {
-  const [items, setItems] = useState<ItemWithAssignments[]>([]);
-  const [draft, setDraft] = useState('');
+  const [views, setViews] = useState<ViewMeta[]>([]);
+  const [currentViewId, setCurrentViewId] = useState<number | null>(null);
+  const [view, setView] = useState<SectionedView | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Load available views once
+  useEffect(() => {
+    (async () => {
+      const vs = await listViews(db);
+      setViews(vs);
+      if (vs.length > 0 && currentViewId === null) {
+        setCurrentViewId(vs[0]!.id);
+      }
+    })();
+  }, [db, currentViewId]);
+
+  // Refresh current view whenever the view ID changes
   const refresh = useCallback(async () => {
-    const rows = await getAllActiveItems(db);
-    setItems(rows);
-  }, [db]);
+    if (currentViewId === null) return;
+    const v = await getSectionedView(db, currentViewId);
+    setView(v);
+  }, [db, currentViewId]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  const submit = async () => {
-    const text = draft.trim();
-    if (!text || busy) return;
+  const handleSubmit = async (
+    text: string,
+    sectionCategoryId: number | null
+  ) => {
+    if (currentViewId === null) return;
     setBusy(true);
     try {
-      await createItemAndProcess(
+      await createItemInView(
         db,
         (id, changes) => engine.processItem(id, changes),
-        text
+        text,
+        currentViewId,
+        sectionCategoryId
       );
-      setDraft('');
       await refresh();
     } finally {
       setBusy(false);
-    }
-  };
-
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      void submit();
     }
   };
 
@@ -58,35 +71,32 @@ export function MainView({ db, engine }: Props) {
   };
 
   return (
-    <section className="main-view">
-      <div className="entry">
-        <span className="entry-prompt" aria-hidden="true">
-          ›
-        </span>
-        <input
-          className="entry-input"
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKey}
-          placeholder="Type an item and press Enter (e.g. Call Dave about budget)"
-          autoFocus
-          disabled={busy}
-        />
-      </div>
+    <div className="main-view">
+      <ViewSwitcher
+        views={views}
+        currentId={currentViewId}
+        onSelect={setCurrentViewId}
+      />
       <div className="view-body">
-        {items.length === 0 ? (
-          <p className="empty-state">
-            No items yet. Try: <em>Call Dave about budget</em>
-          </p>
+        {view === null ? (
+          <p className="empty-state">Loading view…</p>
+        ) : view.sections.length === 0 ? (
+          <p className="empty-state">No items or sections.</p>
         ) : (
-          <ul className="item-list">
-            {items.map((it) => (
-              <ItemRow key={it.id} item={it} onTrash={handleTrash} />
-            ))}
-          </ul>
+          view.sections.map((s, i) => (
+            <Section
+              key={s.category_id ?? `_other_${i}`}
+              label={s.label}
+              categoryId={s.category_id}
+              items={s.items}
+              showHeader={view.sections.length > 1 || s.category_id !== null}
+              busy={busy}
+              onSubmit={handleSubmit}
+              onTrash={handleTrash}
+            />
+          ))
         )}
       </div>
-    </section>
+    </div>
   );
 }
