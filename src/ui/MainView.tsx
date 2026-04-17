@@ -41,8 +41,12 @@ export function MainView({ db, engine, onMode, onViewMeta }: Props) {
       if (vs.length > 0 && currentViewId === null) {
         setCurrentViewId(vs[0]!.id);
       }
+      // Report counts up even if no views — status bar would otherwise go stale
+      if (vs.length === 0) {
+        onViewMeta?.(null, 0, 0);
+      }
     })();
-  }, [db, currentViewId]);
+  }, [db, currentViewId, onViewMeta]);
 
   // Refresh current view whenever the view ID changes
   const refresh = useCallback(async () => {
@@ -138,7 +142,17 @@ export function MainView({ db, engine, onMode, onViewMeta }: Props) {
         onSelect={setCurrentViewId}
       />
       <div className="view-body">
-        {view === null ? (
+        {views.length === 0 ? (
+          <div className="empty-view">
+            <p className="empty-view-title">NO VIEWS YET</p>
+            <p className="empty-view-body">
+              You started empty — no categories or views exist. Use{' '}
+              <strong>Cats (⌘⇧C)</strong> to add categories, or{' '}
+              <strong>Reset (⌘⇧R) → Reset to sample data</strong> to bring back
+              the starter set.
+            </p>
+          </div>
+        ) : view === null ? (
           <p className="empty-state">Loading view…</p>
         ) : view.sections.length === 0 ? (
           <p className="empty-state">No items or sections.</p>

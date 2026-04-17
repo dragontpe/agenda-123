@@ -1138,6 +1138,68 @@ button {
   cursor: not-allowed;
 }
 
+/* ── Banners ───────────────────────────────────────────── */
+
+.banner {
+  padding: 4px 12px;
+  font-family: var(--mono);
+  font-size: var(--size-small);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  border-top: var(--border);
+  border-bottom: var(--border);
+}
+
+.banner-info {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.banner-error {
+  background: var(--red);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+.banner-error::before {
+  content: '!! ';
+}
+
+/* ── Empty-view state ──────────────────────────────────── */
+
+.empty-view {
+  padding: 40px 24px;
+  max-width: 640px;
+  margin: 0 auto;
+  text-align: center;
+  font-family: var(--mono);
+}
+
+.empty-view-title {
+  font-size: var(--size-body);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--blue);
+  margin: 0 0 12px;
+  padding: 4px 12px;
+  background: var(--yellow);
+  display: inline-block;
+  border: var(--border);
+}
+
+.empty-view-body {
+  font-size: var(--size-body);
+  line-height: 1.6;
+  color: var(--ink-dim);
+  margin: 0;
+}
+
+.empty-view-body strong {
+  color: var(--blue);
+  font-weight: 700;
+}
+
 /* ── Reset dialog ──────────────────────────────────────── */
 
 .reset-modal {

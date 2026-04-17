@@ -35,17 +35,53 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const [resetReport, setResetReport] = useState<string | null>(null);
+  const [lastError, setLastError] = useState<string | null>(null);
+
+  async function snapshot(): Promise<string> {
+    if (boot.kind !== 'ready') return '';
+    const rows = await boot.db.select<{
+      items: number;
+      cats: number;
+      views: number;
+      conds: number;
+      acts: number;
+    }>(
+      `SELECT
+         (SELECT COUNT(*) FROM items) as items,
+         (SELECT COUNT(*) FROM categories WHERE is_system = 0) as cats,
+         (SELECT COUNT(*) FROM views) as views,
+         (SELECT COUNT(*) FROM conditions) as conds,
+         (SELECT COUNT(*) FROM actions) as acts`
+    );
+    const r = rows[0];
+    if (!r) return '?';
+    return `items=${r.items} cats=${r.cats} views=${r.views} cond=${r.conds} act=${r.acts}`;
+  }
+
   const doReset = async (seed: boolean): Promise<void> => {
     if (boot.kind !== 'ready') return;
     setMode('WAIT');
     setResetOpen(false);
+    setLastError(null);
     try {
+      const before = await snapshot();
       await wipeUserData(boot.db);
+      const afterWipe = await snapshot();
       if (seed) await seedIfEmpty(boot.db);
+      const afterSeed = seed ? await snapshot() : afterWipe;
       await boot.engine.rebuildDependencyIndex();
       setRefreshKey((k) => k + 1);
+      setResetReport(
+        seed
+          ? `before: ${before} · wiped: ${afterWipe} · seeded: ${afterSeed}`
+          : `before: ${before} · emptied: ${afterWipe}`
+      );
+      setTimeout(() => setResetReport(null), 8000);
     } catch (e) {
-      alert('Reset failed: ' + (e instanceof Error ? e.message : String(e)));
+      setLastError(
+        'Reset failed: ' + (e instanceof Error ? e.message : String(e))
+      );
     } finally {
       setMode('READY');
     }
@@ -106,6 +142,18 @@ export function App() {
           </button>
         </div>
       </header>
+      {(resetReport || lastError) && (
+        <div
+          className={`banner ${lastError ? 'banner-error' : 'banner-info'}`}
+          onClick={() => {
+            setResetReport(null);
+            setLastError(null);
+          }}
+          title="Click to dismiss"
+        >
+          {lastError ?? resetReport}
+        </div>
+      )}
       <main className="main">
         <MainView
           key={refreshKey}
