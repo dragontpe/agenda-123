@@ -335,6 +335,175 @@ export async function listCategoriesFlat(
   return out;
 }
 
+// ─── Full category record (for the manager) ──────────────────────────────
+
+export interface CategoryRecord {
+  id: number;
+  name: string;
+  short_name: string | null;
+  also_match: string | null;
+  parent_id: number | null;
+  type: 'standard' | 'unindexed' | 'numeric' | 'date';
+  match_name: boolean;
+  match_short: boolean;
+  exclusive: boolean;
+  is_system: boolean;
+  initiative_override: 'exact' | 'partial' | 'minimal' | null;
+  item_count: number;
+  child_count: number;
+}
+
+export async function listCategoryRecords(
+  db: DBAdapter
+): Promise<CategoryRecord[]> {
+  const rows = await db.select<{
+    id: number;
+    name: string;
+    short_name: string | null;
+    also_match: string | null;
+    parent_id: number | null;
+    type: string;
+    match_name: number;
+    match_short: number;
+    exclusive: number;
+    is_system: number;
+    initiative_override: string | null;
+    item_count: number;
+    child_count: number;
+  }>(
+    `SELECT c.id, c.name, c.short_name, c.also_match, c.parent_id, c.type,
+            c.match_name, c.match_short, c.exclusive, c.is_system,
+            c.initiative_override,
+            (SELECT COUNT(*) FROM assignments WHERE category_id = c.id) as item_count,
+            (SELECT COUNT(*) FROM categories WHERE parent_id = c.id) as child_count
+       FROM categories c
+       ORDER BY c.sort_order, c.id`
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    short_name: r.short_name,
+    also_match: r.also_match,
+    parent_id: r.parent_id,
+    type: r.type as CategoryRecord['type'],
+    match_name: r.match_name === 1,
+    match_short: r.match_short === 1,
+    exclusive: r.exclusive === 1,
+    is_system: r.is_system === 1,
+    initiative_override:
+      (r.initiative_override as CategoryRecord['initiative_override']) ?? null,
+    item_count: r.item_count,
+    child_count: r.child_count,
+  }));
+}
+
+export interface CategoryCreate {
+  name: string;
+  parent_id: number;
+  also_match?: string | null;
+  match_name?: boolean;
+  match_short?: boolean;
+  exclusive?: boolean;
+  initiative_override?: 'exact' | 'partial' | 'minimal' | null;
+}
+
+export async function createCategoryRecord(
+  db: DBAdapter,
+  opts: CategoryCreate
+): Promise<number> {
+  const r = await db.execute(
+    `INSERT INTO categories (name, parent_id, type, match_name, match_short,
+                             also_match, exclusive, initiative_override)
+     VALUES (?, ?, 'standard', ?, 1, ?, ?, ?)`,
+    [
+      opts.name,
+      opts.parent_id,
+      opts.match_name === false ? 0 : 1,
+      opts.also_match ?? null,
+      opts.exclusive ? 1 : 0,
+      opts.initiative_override ?? null,
+    ]
+  );
+  return r.lastInsertId;
+}
+
+export interface CategoryUpdate {
+  name?: string;
+  short_name?: string | null;
+  also_match?: string | null;
+  match_name?: boolean;
+  match_short?: boolean;
+  exclusive?: boolean;
+  initiative_override?: 'exact' | 'partial' | 'minimal' | null;
+}
+
+export async function updateCategoryRecord(
+  db: DBAdapter,
+  id: number,
+  patch: CategoryUpdate
+): Promise<void> {
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  if (patch.name !== undefined) {
+    sets.push('name = ?');
+    params.push(patch.name);
+  }
+  if (patch.short_name !== undefined) {
+    sets.push('short_name = ?');
+    params.push(patch.short_name);
+  }
+  if (patch.also_match !== undefined) {
+    sets.push('also_match = ?');
+    params.push(patch.also_match);
+  }
+  if (patch.match_name !== undefined) {
+    sets.push('match_name = ?');
+    params.push(patch.match_name ? 1 : 0);
+  }
+  if (patch.match_short !== undefined) {
+    sets.push('match_short = ?');
+    params.push(patch.match_short ? 1 : 0);
+  }
+  if (patch.exclusive !== undefined) {
+    sets.push('exclusive = ?');
+    params.push(patch.exclusive ? 1 : 0);
+  }
+  if (patch.initiative_override !== undefined) {
+    sets.push('initiative_override = ?');
+    params.push(patch.initiative_override);
+  }
+  if (sets.length === 0) return;
+  params.push(id);
+  await db.execute(
+    `UPDATE categories SET ${sets.join(', ')} WHERE id = ? AND is_system = 0`,
+    params
+  );
+}
+
+export async function deleteCategoryRecord(
+  db: DBAdapter,
+  id: number
+): Promise<void> {
+  // Guard: refuse to delete system categories
+  const rows = await db.select<{ is_system: number }>(
+    'SELECT is_system FROM categories WHERE id = ?',
+    [id]
+  );
+  if (!rows[0] || rows[0].is_system === 1) return;
+  await db.execute('DELETE FROM categories WHERE id = ?', [id]);
+}
+
+/** Return every non-trashed item ID, for batch re-evaluation after category edits. */
+export async function listActiveItemIds(db: DBAdapter): Promise<number[]> {
+  const rows = await db.select<{ id: number }>(
+    `SELECT id FROM items i
+      WHERE NOT EXISTS (
+        SELECT 1 FROM assignments WHERE item_id = i.id AND category_id = ?)`,
+    [SYSTEM_CATEGORIES.TRASH]
+  );
+  return rows.map((r) => r.id);
+}
+
 /**
  * Toggle or set an explicit assignment on an item. Fires the engine afterward
  * so exclusive rules, text-matching, and conditional assignments react.

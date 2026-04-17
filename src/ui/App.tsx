@@ -1,8 +1,24 @@
+import { useEffect, useState } from 'react';
+import { CategoryManager } from './CategoryManager.js';
 import { useBoot } from './hooks/useBoot.js';
 import { MainView } from './MainView.js';
 
 export function App() {
   const boot = useBoot();
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  // Cmd+Shift+C opens the Category Manager
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        setManagerOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   if (boot.kind === 'error') {
     return (
@@ -17,21 +33,44 @@ export function App() {
     <div className="app">
       <header className="titlebar">
         <span className="brand">Agenda 123</span>
-        <span className="status">
-          {boot.kind === 'loading'
-            ? 'loading…'
-            : boot.seeded
-            ? 'sample data seeded'
-            : 'ready'}
-        </span>
+        <div className="titlebar-right">
+          {boot.kind === 'ready' && (
+            <button
+              className="titlebar-btn"
+              onClick={() => setManagerOpen(true)}
+              title="Categories (⌘⇧C)"
+            >
+              Categories
+            </button>
+          )}
+          <span className="status">
+            {boot.kind === 'loading'
+              ? 'loading…'
+              : boot.seeded
+              ? 'sample data seeded'
+              : 'ready'}
+          </span>
+        </div>
       </header>
       <main className="main">
         {boot.kind === 'ready' ? (
-          <MainView db={boot.db} engine={boot.engine} />
+          <MainView
+            key={refreshKey}
+            db={boot.db}
+            engine={boot.engine}
+          />
         ) : (
           <div className="placeholder">Loading database…</div>
         )}
       </main>
+      {managerOpen && boot.kind === 'ready' && (
+        <CategoryManager
+          db={boot.db}
+          engine={boot.engine}
+          onClose={() => setManagerOpen(false)}
+          onChanged={() => setRefreshKey((k) => k + 1)}
+        />
+      )}
     </div>
   );
 }

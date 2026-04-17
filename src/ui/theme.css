@@ -55,6 +55,29 @@ html, body, #root {
   -webkit-app-region: drag;
 }
 
+.titlebar-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  -webkit-app-region: no-drag;
+}
+
+.titlebar-btn {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  padding: 3px 10px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.titlebar-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 .brand {
   font-weight: 600;
   letter-spacing: 0.3px;
@@ -500,6 +523,232 @@ html, body, #root {
 .legend-mark.conditional {
   background: var(--tag-conditional-bg);
   color: var(--fg-muted);
+}
+
+/* ── Category Manager ──────────────────────────────────── */
+
+.manager-modal {
+  width: min(860px, calc(100vw - 48px));
+  height: min(600px, calc(100vh - 64px));
+  background: var(--bg-pane);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.manager-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  overflow: hidden;
+}
+
+.manager-tree {
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tree-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0;
+  overflow-y: auto;
+  flex: 1;
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+  color: var(--fg);
+}
+
+.tree-row:hover {
+  background: rgba(139, 0, 0, 0.04);
+}
+
+.tree-row.active {
+  background: var(--tag-explicit-bg);
+  font-weight: 500;
+}
+
+.tree-row.system {
+  color: var(--fg-faint);
+  font-style: italic;
+}
+
+.tree-name {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-flag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--accent);
+  background: var(--tag-explicit-bg);
+  padding: 1px 4px;
+  border-radius: 2px;
+}
+
+.tree-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--fg-faint);
+}
+
+.manager-add {
+  display: flex;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-input);
+}
+
+.manager-add input {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 5px 8px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  background: var(--bg-pane);
+  outline: none;
+}
+
+.manager-add input:focus {
+  border-color: var(--accent-dim);
+}
+
+.manager-add button {
+  width: 28px;
+  background: var(--accent);
+  color: var(--bg-pane);
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.manager-add button:disabled {
+  background: var(--border-strong);
+  cursor: not-allowed;
+}
+
+.manager-editor {
+  padding: 18px 22px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.manager-empty {
+  color: var(--fg-muted);
+  margin-top: 40px;
+  text-align: center;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
+
+.field > span {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.field input[type='text'],
+.field select {
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 6px 8px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  background: var(--bg-pane);
+  outline: none;
+  color: var(--fg);
+}
+
+.field input[type='text']:focus,
+.field select:focus {
+  border-color: var(--accent-dim);
+}
+
+.field-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding-left: 120px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.manager-meta {
+  padding: 6px 0 0 120px;
+  color: var(--fg-faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.manager-actions {
+  margin-top: 10px;
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.manager-actions button {
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  padding: 6px 14px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  cursor: pointer;
+  background: var(--bg-pane);
+  color: var(--fg);
+}
+
+.manager-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.manager-save {
+  background: var(--accent) !important;
+  color: var(--bg-pane) !important;
+  border-color: var(--accent) !important;
+  font-weight: 600;
+}
+
+.manager-delete:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* ── Fatal ─────────────────────────────────────────────── */
