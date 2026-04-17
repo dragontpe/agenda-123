@@ -24,6 +24,9 @@ interface ItemRow {
   id: number;
   text: string;
   note: string | null;
+  entry_date: number | null;
+  when_date: number | null;
+  done_date: number | null;
 }
 
 interface CategoryRow {
@@ -50,6 +53,15 @@ interface ConditionRow {
   initiative_override: string | null;
   test_category_id: number | null;
   test_operator: 'assigned' | 'not_assigned' | null;
+  date_field: 'when' | 'entry' | 'done' | 'custom' | null;
+  date_category_id: number | null;
+  range_start: string | null;
+  range_end: string | null;
+  range_inside: number;
+  numeric_category_id: number | null;
+  num_min: number | null;
+  num_max: number | null;
+  num_inside: number;
 }
 
 interface ActionRow {
@@ -86,7 +98,7 @@ export function createEngine(
 
   async function getItem(id: number): Promise<ItemRow | null> {
     const rows = await adapter.select<ItemRow>(
-      'SELECT id, text, note FROM items WHERE id = ?',
+      'SELECT id, text, note, entry_date, when_date, done_date FROM items WHERE id = ?',
       [id]
     );
     return rows[0] ?? null;
@@ -106,7 +118,9 @@ export function createEngine(
   async function getConditions(targetId: number): Promise<ConditionRow[]> {
     return adapter.select<ConditionRow>(
       `SELECT id, target_category_id, condition_type, pattern, scope,
-              initiative_override, test_category_id, test_operator
+              initiative_override, test_category_id, test_operator,
+              date_field, date_category_id, range_start, range_end, range_inside,
+              numeric_category_id, num_min, num_max, num_inside
          FROM conditions WHERE target_category_id = ?`,
       [targetId]
     );
@@ -211,11 +225,54 @@ export function createEngine(
         const { exists } = await isAssigned(itemId, k.test_category_id);
         const shouldBe = k.test_operator === 'assigned';
         if (exists === shouldBe) return true;
+      } else if (k.condition_type === 'date') {
+        let value: number | null = null;
+        if (k.date_field === 'entry') value = item.entry_date;
+        else if (k.date_field === 'when') value = item.when_date;
+        else if (k.date_field === 'done') value = item.done_date;
+        else if (k.date_field === 'custom' && k.date_category_id !== null) {
+          const rows = await adapter.select<{ value_date: number | null }>(
+            `SELECT value_date FROM assignments
+              WHERE item_id = ? AND category_id = ?`,
+            [itemId, k.date_category_id]
+          );
+          value = rows[0]?.value_date ?? null;
+        }
+        if (value === null) continue;
+        const start = k.range_start ? toEpochSec(k.range_start) : null;
+        const end = k.range_end ? toEpochSec(k.range_end) : null;
+        const inRange =
+          (start === null || value >= start) &&
+          (end === null || value <= end);
+        const shouldFire = k.range_inside === 1 ? inRange : !inRange;
+        if (shouldFire) return true;
+      } else if (k.condition_type === 'numeric') {
+        if (k.numeric_category_id === null) continue;
+        const rows = await adapter.select<{ value_number: number | null }>(
+          `SELECT value_number FROM assignments
+            WHERE item_id = ? AND category_id = ?`,
+          [itemId, k.numeric_category_id]
+        );
+        const val = rows[0]?.value_number;
+        if (val === null || val === undefined) continue;
+        const inRange =
+          (k.num_min === null || val >= k.num_min) &&
+          (k.num_max === null || val <= k.num_max);
+        const shouldFire = k.num_inside === 1 ? inRange : !inRange;
+        if (shouldFire) return true;
       }
-      // date/numeric conditions deferred to Phase 3
     }
 
     return false;
+  }
+
+  function toEpochSec(input: string): number | null {
+    // Accept ISO "YYYY-MM-DD" or full Date-parseable string; stored as epoch sec.
+    const num = Number(input);
+    if (!Number.isNaN(num) && input.trim() !== '') return num;
+    const d = new Date(input);
+    if (Number.isNaN(d.getTime())) return null;
+    return Math.floor(d.getTime() / 1000);
   }
 
   function enqueueAssignmentDependents(
@@ -304,9 +361,25 @@ export function createEngine(
             enqueueAssignmentDependents(change.categoryId, workQueue, enqueued);
           }
           break;
-        case 'date_value':
-        case 'numeric_value':
-          break; // Phase 3
+        case 'date_value': {
+          // Built-in field (when/entry/done) or custom date category.
+          if (change.field) {
+            const deps = depIndex.byDateField.get(change.field);
+            if (deps) for (const id of deps) pushEval(id);
+          }
+          if (change.categoryId !== undefined) {
+            const deps = depIndex.byDateField.get('custom');
+            if (deps) for (const id of deps) pushEval(id);
+          }
+          break;
+        }
+        case 'numeric_value': {
+          if (change.categoryId !== undefined) {
+            const deps = depIndex.byNumericCategory.get(change.categoryId);
+            if (deps) for (const id of deps) pushEval(id);
+          }
+          break;
+        }
       }
     }
 

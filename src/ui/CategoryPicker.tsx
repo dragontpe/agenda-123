@@ -13,10 +13,21 @@ interface Props {
   item: ItemWithAssignments;
   categories: PickerCategory[];
   onToggle: (categoryId: number, assign: boolean) => Promise<void>;
+  onSetValue?: (
+    categoryId: number,
+    field: 'value_number' | 'value_date',
+    value: number | string | null
+  ) => Promise<void>;
   onClose: () => void;
 }
 
-export function CategoryPicker({ item, categories, onToggle, onClose }: Props) {
+export function CategoryPicker({
+  item,
+  categories,
+  onToggle,
+  onSetValue,
+  onClose,
+}: Props) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [pending, setPending] = useState<number | null>(null);
@@ -34,6 +45,29 @@ export function CategoryPicker({ item, categories, onToggle, onClose }: Props) {
     }
     return m;
   }, [item]);
+
+  // Inline value editor for numeric / date categories
+  const handleValueChange = async (
+    categoryId: number,
+    kind: 'numeric' | 'date',
+    raw: string
+  ): Promise<void> => {
+    if (!onSetValue) return;
+    if (raw === '') {
+      await onSetValue(categoryId, kind === 'numeric' ? 'value_number' : 'value_date', null);
+      return;
+    }
+    if (kind === 'numeric') {
+      const num = Number(raw);
+      if (Number.isNaN(num)) return;
+      await onSetValue(categoryId, 'value_number', num);
+    } else {
+      // date input value is YYYY-MM-DD; convert to epoch seconds (local noon)
+      const d = new Date(raw + 'T12:00:00');
+      if (Number.isNaN(d.getTime())) return;
+      await onSetValue(categoryId, 'value_date', Math.floor(d.getTime() / 1000));
+    }
+  };
 
   const filtered = useMemo(() => {
     if (!query.trim()) return categories;
@@ -121,6 +155,19 @@ export function CategoryPicker({ item, categories, onToggle, onClose }: Props) {
               const explicit = state?.explicit ?? false;
               const isActive = i === activeIndex;
               const isPending = pending === c.id;
+              const assignmentEntry = item.assignments.find(
+                (a) => a.category_id === c.id
+              );
+              const numericValue =
+                c.type === 'numeric' && assignmentEntry
+                  ? (assignmentEntry as unknown as { value_number: number | null })
+                      .value_number ?? null
+                  : null;
+              const dateValue =
+                c.type === 'date' && assignmentEntry
+                  ? (assignmentEntry as unknown as { value_date: number | null })
+                      .value_date ?? null
+                  : null;
               return (
                 <li
                   key={c.id}
@@ -128,7 +175,11 @@ export function CategoryPicker({ item, categories, onToggle, onClose }: Props) {
                     isPending ? 'pending' : ''
                   }`}
                   onMouseEnter={() => setActiveIndex(i)}
-                  onClick={() => void toggleAt(i)}
+                  onClick={(e) => {
+                    // Clicks on the value input shouldn't toggle
+                    if ((e.target as HTMLElement).tagName === 'INPUT') return;
+                    void toggleAt(i);
+                  }}
                   style={{ paddingLeft: `${12 + c.depth * 16}px` }}
                 >
                   <span
@@ -139,8 +190,45 @@ export function CategoryPicker({ item, categories, onToggle, onClose }: Props) {
                   >
                     {assigned ? (explicit ? '✓' : '·') : ' '}
                   </span>
-                  <span className="picker-name">{c.name}</span>
-                  {assigned && !explicit && (
+                  <span className="picker-name">
+                    {c.name}
+                    {c.type === 'numeric' && (
+                      <span className="picker-type">#</span>
+                    )}
+                    {c.type === 'date' && (
+                      <span className="picker-type">@</span>
+                    )}
+                  </span>
+                  {c.type === 'numeric' && onSetValue && (
+                    <input
+                      className="picker-value"
+                      type="number"
+                      value={numericValue ?? ''}
+                      onChange={(e) =>
+                        void handleValueChange(c.id, 'numeric', e.target.value)
+                      }
+                      onClick={(e) => e.stopPropagation()}
+                      placeholder="value"
+                    />
+                  )}
+                  {c.type === 'date' && onSetValue && (
+                    <input
+                      className="picker-value"
+                      type="date"
+                      value={
+                        dateValue !== null
+                          ? new Date(dateValue * 1000)
+                              .toISOString()
+                              .slice(0, 10)
+                          : ''
+                      }
+                      onChange={(e) =>
+                        void handleValueChange(c.id, 'date', e.target.value)
+                      }
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  )}
+                  {assigned && !explicit && c.type === 'standard' && (
                     <span className="picker-hint">conditional</span>
                   )}
                 </li>

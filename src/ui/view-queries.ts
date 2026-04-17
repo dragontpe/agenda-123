@@ -3,13 +3,16 @@
 // Phase 2: view-aware queries. Filter + sections applied.
 
 import type { DBAdapter } from '../engine/db-adapter.js';
-import { SYSTEM_CATEGORIES } from '../engine/types.js';
+import { SYSTEM_CATEGORIES, type ChangeEvent } from '../engine/types.js';
 import { synthesizeReverseQueryAssignments } from '../engine/reverse-query.js';
+import { parseDate } from '../engine/date-parser.js';
 
 export interface ItemAssignment {
   category_id: number;
   category_name: string;
   explicit: boolean;
+  value_number: number | null;
+  value_date: number | null;
 }
 
 export interface ItemWithAssignments {
@@ -67,8 +70,11 @@ async function fetchAssignmentsForItems(
     category_id: number;
     category_name: string;
     explicit: number;
+    value_number: number | null;
+    value_date: number | null;
   }>(
-    `SELECT a.item_id, a.category_id, c.name as category_name, a.explicit
+    `SELECT a.item_id, a.category_id, c.name as category_name, a.explicit,
+            a.value_number, a.value_date
        FROM assignments a
        JOIN categories c ON c.id = a.category_id
       WHERE a.item_id IN (${placeholders})
@@ -87,12 +93,42 @@ async function fetchAssignmentsForItems(
       category_id: r.category_id,
       category_name: r.category_name,
       explicit: r.explicit === 1,
+      value_number: r.value_number,
+      value_date: r.value_date,
     });
   }
   return result;
 }
 
 // ─── Sectioned view query ──────────────────────────────────────────────────
+
+function startOfDayEpoch(d: Date): number {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return Math.floor(x.getTime() / 1000);
+}
+
+/** Bucket an item by its when_date relative to today. */
+function datebookBucket(whenSec: number | null, now: Date): string {
+  if (whenSec === null) return 'Someday';
+  const today = startOfDayEpoch(now);
+  const tomorrow = today + 86400;
+  const weekEnd = today + 7 * 86400;
+  if (whenSec < today) return 'Overdue';
+  if (whenSec < tomorrow) return 'Today';
+  if (whenSec < tomorrow + 86400) return 'Tomorrow';
+  if (whenSec < weekEnd) return 'This Week';
+  return 'Later';
+}
+
+const DATEBOOK_BUCKETS = [
+  'Overdue',
+  'Today',
+  'Tomorrow',
+  'This Week',
+  'Later',
+  'Someday',
+];
 
 export async function getSectionedView(
   db: DBAdapter,
@@ -179,7 +215,21 @@ export async function getSectionedView(
   // Group into sections
   const sections: SectionData[] = [];
 
-  if (sectionRows.length === 0) {
+  if (view.type === 'datebook') {
+    const now = new Date();
+    const byBucket = new Map<string, ItemWithAssignments[]>();
+    for (const bucket of DATEBOOK_BUCKETS) byBucket.set(bucket, []);
+    for (const item of enriched) {
+      const bucket = datebookBucket(item.when_date, now);
+      byBucket.get(bucket)!.push(item);
+    }
+    for (const bucket of DATEBOOK_BUCKETS) {
+      const items = byBucket.get(bucket)!;
+      if (items.length > 0 || bucket === 'Today' || bucket === 'Tomorrow') {
+        sections.push({ category_id: null, label: bucket, items });
+      }
+    }
+  } else if (sectionRows.length === 0) {
     // No sections defined → single catch-all
     sections.push({
       category_id: null,
@@ -234,18 +284,21 @@ export async function getSectionedView(
 
 export async function createItemInView(
   db: DBAdapter,
-  processItem: (
-    id: number,
-    changes: { kind: 'text' | 'assigned'; categoryId?: number }[]
-  ) => Promise<void>,
+  processItem: (id: number, changes: ChangeEvent[]) => Promise<void>,
   text: string,
   viewId: number,
   sectionCategoryId: number | null
 ): Promise<number> {
-  // 1. Insert item
+  // Parse text for natural-language dates → set when_date if found
+  const parsed = parseDate(text);
+  const whenEpoch = parsed
+    ? Math.floor(parsed.date.getTime() / 1000)
+    : null;
+
+  // 1. Insert item (with when_date if parsed)
   const r = await db.execute(
-    'INSERT INTO items (text, entry_date) VALUES (?, unixepoch())',
-    [text]
+    'INSERT INTO items (text, entry_date, when_date) VALUES (?, unixepoch(), ?)',
+    [text, whenEpoch]
   );
   const id = r.lastInsertId;
 
@@ -256,7 +309,7 @@ export async function createItemInView(
     sectionCategoryId
   );
 
-  const changeEvents: { kind: 'text' | 'assigned'; categoryId?: number }[] = [];
+  const changeEvents: ChangeEvent[] = [];
   for (const catId of synthesized) {
     await db.execute(
       `INSERT INTO assignments (item_id, category_id, explicit)
@@ -267,10 +320,33 @@ export async function createItemInView(
     changeEvents.push({ kind: 'assigned', categoryId: catId });
   }
   changeEvents.push({ kind: 'text' });
+  if (whenEpoch !== null) {
+    changeEvents.push({ kind: 'date_value', field: 'when' });
+  }
 
   // 3. Fire the engine with all the seeded changes
   await processItem(id, changeEvents);
   return id;
+}
+
+/** Update item text. Re-parses dates and fires engine. */
+export async function updateItemText(
+  db: DBAdapter,
+  processItem: (id: number, changes: ChangeEvent[]) => Promise<void>,
+  itemId: number,
+  text: string
+): Promise<void> {
+  const parsed = parseDate(text);
+  const whenEpoch = parsed ? Math.floor(parsed.date.getTime() / 1000) : null;
+
+  await db.execute(
+    'UPDATE items SET text = ?, when_date = ?, updated_at = unixepoch() WHERE id = ?',
+    [text, whenEpoch, itemId]
+  );
+
+  const changes: ChangeEvent[] = [{ kind: 'text' }];
+  changes.push({ kind: 'date_value', field: 'when' });
+  await processItem(itemId, changes);
 }
 
 export async function trashItem(db: DBAdapter, itemId: number): Promise<void> {
@@ -308,6 +384,14 @@ export interface PickerCategory {
   name: string;
   depth: number; // 0 = directly under MAIN
   parent_id: number | null;
+  type: 'standard' | 'unindexed' | 'numeric' | 'date';
+}
+
+export interface PickerAssignmentValue {
+  category_id: number;
+  value_number: number | null;
+  value_date: number | null;
+  value_text: string | null;
 }
 
 /** List all non-system categories in depth-first tree order, skipping MAIN. */
@@ -319,8 +403,9 @@ export async function listCategoriesFlat(
     name: string;
     parent_id: number | null;
     sort_order: number;
+    type: 'standard' | 'unindexed' | 'numeric' | 'date';
   }>(
-    `SELECT id, name, parent_id, sort_order
+    `SELECT id, name, parent_id, sort_order, type
        FROM categories
       WHERE is_system = 0
       ORDER BY sort_order, id`
@@ -345,6 +430,7 @@ export async function listCategoriesFlat(
         name: k.name,
         depth,
         parent_id: k.parent_id,
+        type: k.type,
       });
       walk(k.id, depth + 1);
     }
@@ -419,6 +505,7 @@ export async function listCategoryRecords(
 export interface CategoryCreate {
   name: string;
   parent_id: number;
+  type?: 'standard' | 'unindexed' | 'numeric' | 'date';
   also_match?: string | null;
   match_name?: boolean;
   match_short?: boolean;
@@ -433,10 +520,11 @@ export async function createCategoryRecord(
   const r = await db.execute(
     `INSERT INTO categories (name, parent_id, type, match_name, match_short,
                              also_match, exclusive, initiative_override)
-     VALUES (?, ?, 'standard', ?, 1, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
     [
       opts.name,
       opts.parent_id,
+      opts.type ?? 'standard',
       opts.match_name === false ? 0 : 1,
       opts.also_match ?? null,
       opts.exclusive ? 1 : 0,
@@ -534,6 +622,15 @@ export interface ConditionRecord {
   test_category_id: number | null;
   test_category_name: string | null;
   test_operator: 'assigned' | 'not_assigned' | null;
+  date_field: 'when' | 'entry' | 'done' | 'custom' | null;
+  range_start: string | null;
+  range_end: string | null;
+  range_inside: boolean;
+  numeric_category_id: number | null;
+  numeric_category_name: string | null;
+  num_min: number | null;
+  num_max: number | null;
+  num_inside: boolean;
 }
 
 export async function listConditionsFor(
@@ -549,11 +646,24 @@ export async function listConditionsFor(
     test_category_id: number | null;
     test_category_name: string | null;
     test_operator: 'assigned' | 'not_assigned' | null;
+    date_field: 'when' | 'entry' | 'done' | 'custom' | null;
+    range_start: string | null;
+    range_end: string | null;
+    range_inside: number;
+    numeric_category_id: number | null;
+    numeric_category_name: string | null;
+    num_min: number | null;
+    num_max: number | null;
+    num_inside: number;
   }>(
     `SELECT c.id, c.target_category_id, c.condition_type, c.pattern, c.scope,
-            c.test_category_id, tc.name as test_category_name, c.test_operator
+            c.test_category_id, tc.name as test_category_name, c.test_operator,
+            c.date_field, c.range_start, c.range_end, c.range_inside,
+            c.numeric_category_id, nc.name as numeric_category_name,
+            c.num_min, c.num_max, c.num_inside
        FROM conditions c
        LEFT JOIN categories tc ON tc.id = c.test_category_id
+       LEFT JOIN categories nc ON nc.id = c.numeric_category_id
       WHERE c.target_category_id = ?
       ORDER BY c.sort_order, c.id`,
     [categoryId]
@@ -567,6 +677,15 @@ export async function listConditionsFor(
     test_category_id: r.test_category_id,
     test_category_name: r.test_category_name,
     test_operator: r.test_operator,
+    date_field: r.date_field,
+    range_start: r.range_start,
+    range_end: r.range_end,
+    range_inside: r.range_inside === 1,
+    numeric_category_id: r.numeric_category_id,
+    numeric_category_name: r.numeric_category_name,
+    num_min: r.num_min,
+    num_max: r.num_max,
+    num_inside: r.num_inside === 1,
   }));
 }
 
@@ -595,6 +714,85 @@ export async function addAssignmentConditionRecord(
      VALUES (?, 'assignment', ?, ?)`,
     [target_category_id, test_category_id, test_operator]
   );
+}
+
+export async function addDateCondition(
+  db: DBAdapter,
+  target_category_id: number,
+  opts: {
+    date_field: 'when' | 'entry' | 'done';
+    range_start: string | null;
+    range_end: string | null;
+    range_inside: boolean;
+  }
+): Promise<void> {
+  await db.execute(
+    `INSERT INTO conditions (target_category_id, condition_type,
+                             date_field, range_start, range_end, range_inside)
+     VALUES (?, 'date', ?, ?, ?, ?)`,
+    [
+      target_category_id,
+      opts.date_field,
+      opts.range_start,
+      opts.range_end,
+      opts.range_inside ? 1 : 0,
+    ]
+  );
+}
+
+export async function addNumericCondition(
+  db: DBAdapter,
+  target_category_id: number,
+  opts: {
+    numeric_category_id: number;
+    num_min: number | null;
+    num_max: number | null;
+    num_inside: boolean;
+  }
+): Promise<void> {
+  await db.execute(
+    `INSERT INTO conditions (target_category_id, condition_type,
+                             numeric_category_id, num_min, num_max, num_inside)
+     VALUES (?, 'numeric', ?, ?, ?, ?)`,
+    [
+      target_category_id,
+      opts.numeric_category_id,
+      opts.num_min,
+      opts.num_max,
+      opts.num_inside ? 1 : 0,
+    ]
+  );
+}
+
+export async function setItemValue(
+  db: DBAdapter,
+  processItem: (id: number, changes: ChangeEvent[]) => Promise<void>,
+  itemId: number,
+  categoryId: number,
+  valueField: 'value_number' | 'value_date' | 'value_text',
+  value: number | string | null
+): Promise<void> {
+  // Ensure the assignment exists (explicit), then set the value column.
+  await db.execute(
+    `INSERT INTO assignments (item_id, category_id, explicit)
+     VALUES (?, ?, 1)
+     ON CONFLICT(item_id, category_id) DO UPDATE SET explicit = 1`,
+    [itemId, categoryId]
+  );
+  if (value === null) {
+    await db.execute(
+      `UPDATE assignments SET ${valueField} = NULL WHERE item_id = ? AND category_id = ?`,
+      [itemId, categoryId]
+    );
+  } else {
+    await db.execute(
+      `UPDATE assignments SET ${valueField} = ? WHERE item_id = ? AND category_id = ?`,
+      [value, itemId, categoryId]
+    );
+  }
+  const kind =
+    valueField === 'value_number' ? 'numeric_value' : 'date_value';
+  await processItem(itemId, [{ kind, categoryId }]);
 }
 
 export async function deleteCondition(db: DBAdapter, id: number): Promise<void> {

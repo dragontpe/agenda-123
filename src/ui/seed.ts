@@ -73,12 +73,14 @@ async function getCategoryIdByName(
 
 interface SeedView {
   name: string;
+  type?: 'standard' | 'datebook';
   filters?: { category: string; include?: boolean }[];
   sections?: { category: string }[];
 }
 
 const SAMPLE_VIEWS: SeedView[] = [
   { name: 'Inbox' },
+  { name: 'Datebook', type: 'datebook' },
   {
     name: 'Calls',
     filters: [{ category: 'Call' }],
@@ -99,8 +101,8 @@ const SAMPLE_VIEWS: SeedView[] = [
 
 async function insertView(db: DBAdapter, view: SeedView, sortOrder: number): Promise<void> {
   const result = await db.execute(
-    `INSERT INTO views (name, type, sort_order) VALUES (?, 'standard', ?)`,
-    [view.name, sortOrder]
+    `INSERT INTO views (name, type, sort_order) VALUES (?, ?, ?)`,
+    [view.name, view.type ?? 'standard', sortOrder]
   );
   const viewId = result.lastInsertId;
 

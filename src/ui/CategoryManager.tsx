@@ -58,6 +58,9 @@ export function CategoryManager({ db, engine, onClose, onChanged }: Props) {
   const [draft, setDraft] = useState<CategoryUpdate>({});
   const [busy, setBusy] = useState(false);
   const [newName, setNewName] = useState('');
+  const [newType, setNewType] = useState<
+    'standard' | 'numeric' | 'date' | 'unindexed'
+  >('standard');
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   const refresh = useCallback(async () => {
@@ -153,8 +156,13 @@ export function CategoryManager({ db, engine, onClose, onChanged }: Props) {
     const parentId = selected?.id ?? 1; // under selected, else under MAIN
     setBusy(true);
     try {
-      const newId = await createCategoryRecord(db, { name, parent_id: parentId });
+      const newId = await createCategoryRecord(db, {
+        name,
+        parent_id: parentId,
+        type: newType,
+      });
       setNewName('');
+      setNewType('standard');
       await triggerRecompute();
       await refresh();
       onChanged();
@@ -224,6 +232,24 @@ export function CategoryManager({ db, engine, onClose, onChanged }: Props) {
                 }
                 disabled={busy}
               />
+              <select
+                value={newType}
+                onChange={(e) =>
+                  setNewType(
+                    e.target.value as
+                      | 'standard'
+                      | 'numeric'
+                      | 'date'
+                      | 'unindexed'
+                  )
+                }
+                title="Category type"
+              >
+                <option value="standard">std</option>
+                <option value="numeric">#</option>
+                <option value="date">@</option>
+                <option value="unindexed">txt</option>
+              </select>
               <button
                 onClick={() => void handleAdd()}
                 disabled={busy || !newName.trim()}
@@ -345,7 +371,7 @@ export function CategoryManager({ db, engine, onClose, onChanged }: Props) {
                 </label>
 
                 <p className="manager-meta">
-                  {selected.item_count} item
+                  type: {selected.type} · {selected.item_count} item
                   {selected.item_count === 1 ? '' : 's'} · {selected.child_count}{' '}
                   child categor{selected.child_count === 1 ? 'y' : 'ies'}
                 </p>

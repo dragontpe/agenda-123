@@ -1,3 +1,4 @@
+import { formatWhen } from '../engine/date-parser.js';
 import type { ItemWithAssignments } from './view-queries.js';
 
 interface Props {
@@ -26,6 +27,18 @@ export function ItemRow({ item, onEdit, onToggleDone, onTrash }: Props) {
         {done ? '✓' : ''}
       </button>
       <span className="item-text">{item.text}</span>
+      {item.when_date !== null && (
+        <span
+          className={`item-when ${
+            item.when_date < Math.floor(Date.now() / 1000) && !done
+              ? 'item-when-overdue'
+              : ''
+          }`}
+          title={new Date(item.when_date * 1000).toString()}
+        >
+          {formatWhen(item.when_date)}
+        </span>
+      )}
       <span className="item-tags">
         {item.assignments.map((a) => (
           <span

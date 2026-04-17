@@ -34,6 +34,9 @@ export interface ChangeEvent {
     | 'date_value'
     | 'numeric_value';
   categoryId?: number;
+  /** For date_value, which built-in field changed ('when'/'entry'/'done').
+   *  Omit for a custom date category — use categoryId instead. */
+  field?: 'when' | 'entry' | 'done';
 }
 
 export interface Item {

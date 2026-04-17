@@ -9,6 +9,7 @@ import {
   listCategoriesFlat,
   listViews,
   setItemAssignment,
+  setItemValue,
   toggleDone,
   trashItem,
   type ItemWithAssignments,
@@ -125,13 +126,36 @@ export function MainView({ db, engine, onMode, onViewMeta }: Props) {
       categoryId,
       assign
     );
-    // Refresh view and re-fetch the edited item so the picker reflects state
-    const v = await getSectionedView(db, currentViewId!);
+    await refreshAfterEdit();
+  };
+
+  const handleSetValue = async (
+    categoryId: number,
+    field: 'value_number' | 'value_date',
+    value: number | string | null
+  ) => {
+    if (!editing) return;
+    await setItemValue(
+      db,
+      (id, changes) => engine.processItem(id, changes),
+      editing.id,
+      categoryId,
+      field,
+      value
+    );
+    await refreshAfterEdit();
+  };
+
+  const refreshAfterEdit = async () => {
+    if (currentViewId === null) return;
+    const v = await getSectionedView(db, currentViewId);
     setView(v);
-    const fresh = v?.sections
-      .flatMap((s) => s.items)
-      .find((it) => it.id === editing.id);
-    if (fresh) setEditing(fresh);
+    if (editing) {
+      const fresh = v?.sections
+        .flatMap((s) => s.items)
+        .find((it) => it.id === editing.id);
+      if (fresh) setEditing(fresh);
+    }
   };
 
   return (
@@ -178,6 +202,7 @@ export function MainView({ db, engine, onMode, onViewMeta }: Props) {
           item={editing}
           categories={pickerCategories}
           onToggle={handleToggle}
+          onSetValue={handleSetValue}
           onClose={() => setEditing(null)}
         />
       )}
