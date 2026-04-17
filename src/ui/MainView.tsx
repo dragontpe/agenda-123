@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DBAdapter } from '../engine/db-adapter.js';
 import type { RuleEngine } from '../engine/index.js';
+import { CategoryPicker } from './CategoryPicker.js';
 import { Section } from './Section.js';
 import {
   createItemInView,
   getSectionedView,
+  listCategoriesFlat,
   listViews,
+  setItemAssignment,
   trashItem,
+  type ItemWithAssignments,
+  type PickerCategory,
   type SectionedView,
   type ViewMeta,
 } from './view-queries.js';
@@ -22,6 +27,8 @@ export function MainView({ db, engine }: Props) {
   const [currentViewId, setCurrentViewId] = useState<number | null>(null);
   const [view, setView] = useState<SectionedView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<ItemWithAssignments | null>(null);
+  const [pickerCategories, setPickerCategories] = useState<PickerCategory[]>([]);
 
   // Load available views once
   useEffect(() => {
@@ -70,6 +77,32 @@ export function MainView({ db, engine }: Props) {
     await refresh();
   };
 
+  const openPicker = async (item: ItemWithAssignments) => {
+    if (pickerCategories.length === 0) {
+      const cats = await listCategoriesFlat(db);
+      setPickerCategories(cats);
+    }
+    setEditing(item);
+  };
+
+  const handleToggle = async (categoryId: number, assign: boolean) => {
+    if (!editing) return;
+    await setItemAssignment(
+      db,
+      (id, changes) => engine.processItem(id, changes),
+      editing.id,
+      categoryId,
+      assign
+    );
+    // Refresh view and re-fetch the edited item so the picker reflects state
+    const v = await getSectionedView(db, currentViewId!);
+    setView(v);
+    const fresh = v?.sections
+      .flatMap((s) => s.items)
+      .find((it) => it.id === editing.id);
+    if (fresh) setEditing(fresh);
+  };
+
   return (
     <div className="main-view">
       <ViewSwitcher
@@ -92,11 +125,20 @@ export function MainView({ db, engine }: Props) {
               showHeader={view.sections.length > 1 || s.category_id !== null}
               busy={busy}
               onSubmit={handleSubmit}
+              onEdit={openPicker}
               onTrash={handleTrash}
             />
           ))
         )}
       </div>
+      {editing && (
+        <CategoryPicker
+          item={editing}
+          categories={pickerCategories}
+          onToggle={handleToggle}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }

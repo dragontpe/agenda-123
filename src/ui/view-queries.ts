@@ -281,3 +281,87 @@ export async function trashItem(db: DBAdapter, itemId: number): Promise<void> {
     [itemId, SYSTEM_CATEGORIES.TRASH]
   );
 }
+
+// ─── Category picker support ───────────────────────────────────────────────
+
+export interface PickerCategory {
+  id: number;
+  name: string;
+  depth: number; // 0 = directly under MAIN
+  parent_id: number | null;
+}
+
+/** List all non-system categories in depth-first tree order, skipping MAIN. */
+export async function listCategoriesFlat(
+  db: DBAdapter
+): Promise<PickerCategory[]> {
+  const rows = await db.select<{
+    id: number;
+    name: string;
+    parent_id: number | null;
+    sort_order: number;
+  }>(
+    `SELECT id, name, parent_id, sort_order
+       FROM categories
+      WHERE is_system = 0
+      ORDER BY sort_order, id`
+  );
+
+  const byParent = new Map<number | null, typeof rows>();
+  for (const r of rows) {
+    let arr = byParent.get(r.parent_id);
+    if (!arr) {
+      arr = [];
+      byParent.set(r.parent_id, arr);
+    }
+    arr.push(r);
+  }
+
+  const out: PickerCategory[] = [];
+  const walk = (parent: number | null, depth: number): void => {
+    const kids = byParent.get(parent) ?? [];
+    for (const k of kids) {
+      out.push({
+        id: k.id,
+        name: k.name,
+        depth,
+        parent_id: k.parent_id,
+      });
+      walk(k.id, depth + 1);
+    }
+  };
+  // Start from children of MAIN (id = 1)
+  walk(1, 0);
+  return out;
+}
+
+/**
+ * Toggle or set an explicit assignment on an item. Fires the engine afterward
+ * so exclusive rules, text-matching, and conditional assignments react.
+ */
+export async function setItemAssignment(
+  db: DBAdapter,
+  processItem: (
+    id: number,
+    changes: { kind: 'assigned' | 'unassigned'; categoryId: number }[]
+  ) => Promise<void>,
+  itemId: number,
+  categoryId: number,
+  assign: boolean
+): Promise<void> {
+  if (assign) {
+    await db.execute(
+      `INSERT INTO assignments (item_id, category_id, explicit)
+       VALUES (?, ?, 1)
+       ON CONFLICT(item_id, category_id) DO UPDATE SET explicit = 1`,
+      [itemId, categoryId]
+    );
+    await processItem(itemId, [{ kind: 'assigned', categoryId }]);
+  } else {
+    await db.execute(
+      'DELETE FROM assignments WHERE item_id = ? AND category_id = ?',
+      [itemId, categoryId]
+    );
+    await processItem(itemId, [{ kind: 'unassigned', categoryId }]);
+  }
+}
