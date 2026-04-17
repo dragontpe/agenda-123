@@ -32,7 +32,12 @@
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
-      "icons/128x128@2x.png"
-    ]
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Productivity",
+    "shortDescription": "A modern Lotus Agenda — rule-driven item organizer",
+    "longDescription": "Agenda 123 is a keyboard-first, local-first item organizer inspired by Mitch Kapor's 1988 Lotus Agenda. A live rule engine auto-categorizes your items as you type and keeps them organized across multiple views — no manual filing required."
   }
 }

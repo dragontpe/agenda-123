@@ -3,6 +3,7 @@ import { CategoryManager } from './CategoryManager.js';
 import { useBoot } from './hooks/useBoot.js';
 import { MainView } from './MainView.js';
 import { seedIfEmpty } from './seed.js';
+import { SplashScreen } from './SplashScreen.js';
 import { StatusBar } from './StatusBar.js';
 import { wipeUserData } from './view-queries.js';
 
@@ -36,61 +37,56 @@ export function App() {
     );
   }
 
+  if (boot.kind === 'loading') {
+    return <SplashScreen message="LOADING DATABASE…" />;
+  }
+
   return (
     <div className="app">
       <header className="titlebar">
         <span className="brand">{viewName ?? 'Agenda 123'}</span>
         <div className="titlebar-right">
-          {boot.kind === 'ready' && (
-            <>
-              <button
-                className="titlebar-btn"
-                onClick={() => setManagerOpen(true)}
-                title="Categories (⌘⇧C)"
-              >
-                Cats
-              </button>
-              <button
-                className="titlebar-btn titlebar-btn-subtle"
-                onClick={async () => {
-                  if (
-                    !confirm(
-                      'Reset all data? All items, categories, and views will be restored to the sample defaults.'
-                    )
-                  )
-                    return;
-                  setMode('WAIT');
-                  await wipeUserData(boot.db);
-                  await seedIfEmpty(boot.db);
-                  await boot.engine.rebuildDependencyIndex();
-                  setRefreshKey((k) => k + 1);
-                  setMode('READY');
-                }}
-                title="Reset all data to sample defaults"
-              >
-                Reset
-              </button>
-            </>
-          )}
-          {boot.kind === 'loading' && <span className="status">loading</span>}
+          <button
+            className="titlebar-btn"
+            onClick={() => setManagerOpen(true)}
+            title="Categories (⌘⇧C)"
+          >
+            Cats
+          </button>
+          <button
+            className="titlebar-btn titlebar-btn-subtle"
+            onClick={async () => {
+              if (
+                !confirm(
+                  'Reset all data? All items, categories, and views will be restored to the sample defaults.'
+                )
+              )
+                return;
+              setMode('WAIT');
+              await wipeUserData(boot.db);
+              await seedIfEmpty(boot.db);
+              await boot.engine.rebuildDependencyIndex();
+              setRefreshKey((k) => k + 1);
+              setMode('READY');
+            }}
+            title="Reset all data to sample defaults"
+          >
+            Reset
+          </button>
         </div>
       </header>
       <main className="main">
-        {boot.kind === 'ready' ? (
-          <MainView
-            key={refreshKey}
-            db={boot.db}
-            engine={boot.engine}
-            onMode={setMode}
-            onViewMeta={(name, items, cats) => {
-              setViewName(name);
-              setItemCount(items);
-              setCategoryCount(cats);
-            }}
-          />
-        ) : (
-          <div className="placeholder">Loading database…</div>
-        )}
+        <MainView
+          key={refreshKey}
+          db={boot.db}
+          engine={boot.engine}
+          onMode={setMode}
+          onViewMeta={(name, items, cats) => {
+            setViewName(name);
+            setItemCount(items);
+            setCategoryCount(cats);
+          }}
+        />
       </main>
       <StatusBar
         mode={mode}
@@ -98,7 +94,7 @@ export function App() {
         itemCount={itemCount}
         categoryCount={categoryCount}
       />
-      {managerOpen && boot.kind === 'ready' && (
+      {managerOpen && (
         <CategoryManager
           db={boot.db}
           engine={boot.engine}
