@@ -3,12 +3,17 @@ import { CategoryManager } from './CategoryManager.js';
 import { useBoot } from './hooks/useBoot.js';
 import { MainView } from './MainView.js';
 import { seedIfEmpty } from './seed.js';
+import { StatusBar } from './StatusBar.js';
 import { wipeUserData } from './view-queries.js';
 
 export function App() {
   const boot = useBoot();
   const [managerOpen, setManagerOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [mode, setMode] = useState<'READY' | 'EDIT' | 'WAIT'>('READY');
+  const [viewName, setViewName] = useState<string | null>(null);
+  const [itemCount, setItemCount] = useState(0);
+  const [categoryCount, setCategoryCount] = useState(0);
 
   // Cmd+Shift+C opens the Category Manager
   useEffect(() => {
@@ -34,7 +39,7 @@ export function App() {
   return (
     <div className="app">
       <header className="titlebar">
-        <span className="brand">Agenda 123</span>
+        <span className="brand">{viewName ?? 'Agenda 123'}</span>
         <div className="titlebar-right">
           {boot.kind === 'ready' && (
             <>
@@ -43,7 +48,7 @@ export function App() {
                 onClick={() => setManagerOpen(true)}
                 title="Categories (⌘⇧C)"
               >
-                Categories
+                Cats
               </button>
               <button
                 className="titlebar-btn titlebar-btn-subtle"
@@ -54,10 +59,12 @@ export function App() {
                     )
                   )
                     return;
+                  setMode('WAIT');
                   await wipeUserData(boot.db);
                   await seedIfEmpty(boot.db);
                   await boot.engine.rebuildDependencyIndex();
                   setRefreshKey((k) => k + 1);
+                  setMode('READY');
                 }}
                 title="Reset all data to sample defaults"
               >
@@ -67,9 +74,9 @@ export function App() {
           )}
           <span className="status">
             {boot.kind === 'loading'
-              ? 'loading…'
+              ? 'loading'
               : boot.seeded
-              ? 'sample data seeded'
+              ? 'seeded'
               : 'ready'}
           </span>
         </div>
@@ -80,11 +87,23 @@ export function App() {
             key={refreshKey}
             db={boot.db}
             engine={boot.engine}
+            onMode={setMode}
+            onViewMeta={(name, items, cats) => {
+              setViewName(name);
+              setItemCount(items);
+              setCategoryCount(cats);
+            }}
           />
         ) : (
           <div className="placeholder">Loading database…</div>
         )}
       </main>
+      <StatusBar
+        mode={mode}
+        viewName={viewName}
+        itemCount={itemCount}
+        categoryCount={categoryCount}
+      />
       {managerOpen && boot.kind === 'ready' && (
         <CategoryManager
           db={boot.db}

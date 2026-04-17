@@ -21,9 +21,11 @@ import { ViewSwitcher } from './ViewSwitcher.js';
 interface Props {
   db: DBAdapter;
   engine: RuleEngine;
+  onMode?: (mode: 'READY' | 'EDIT' | 'WAIT') => void;
+  onViewMeta?: (viewName: string | null, itemCount: number, categoryCount: number) => void;
 }
 
-export function MainView({ db, engine }: Props) {
+export function MainView({ db, engine, onMode, onViewMeta }: Props) {
   const [views, setViews] = useState<ViewMeta[]>([]);
   const [currentViewId, setCurrentViewId] = useState<number | null>(null);
   const [view, setView] = useState<SectionedView | null>(null);
@@ -52,6 +54,17 @@ export function MainView({ db, engine }: Props) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Surface mode + view meta up to the titlebar/status bar
+  useEffect(() => {
+    onMode?.(busy ? 'WAIT' : 'READY');
+  }, [busy, onMode]);
+
+  useEffect(() => {
+    if (!view) return;
+    const itemCount = view.sections.reduce((n, s) => n + s.items.length, 0);
+    onViewMeta?.(view.view.name, itemCount, pickerCategories.length);
+  }, [view, pickerCategories.length, onViewMeta]);
 
   const handleSubmit = async (
     text: string,
@@ -82,6 +95,14 @@ export function MainView({ db, engine }: Props) {
     await toggleDone(db, id, done);
     await refresh();
   };
+
+  // Keep picker categories fresh (also powers status-bar cat count)
+  useEffect(() => {
+    (async () => {
+      const cats = await listCategoriesFlat(db);
+      setPickerCategories(cats);
+    })();
+  }, [db]);
 
   const openPicker = async (item: ItemWithAssignments) => {
     if (pickerCategories.length === 0) {
