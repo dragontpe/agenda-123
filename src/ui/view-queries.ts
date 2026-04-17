@@ -659,31 +659,38 @@ export async function deleteActionRecord(
  * conditions, actions, views. Leaves system categories intact. Caller is
  * responsible for re-seeding (or not) and rebuilding the engine's dep index.
  *
- * SQLite DELETE with foreign keys + composite PKs can be finicky inside a
- * transaction if PRAGMA foreign_keys is ON. We disable foreign-key checks for
- * the duration of the wipe so the deletes succeed regardless of row order.
+ * The category hierarchy uses ON DELETE RESTRICT for parent_id to prevent
+ * accidental tree wipes. That means a blanket `DELETE FROM categories WHERE
+ * is_system=0` fails whenever a user category has children (e.g. Priority →
+ * High/Medium/Low). And `PRAGMA foreign_keys = OFF` is per-connection, so it
+ * can't be relied on under tauri-plugin-sql's connection pool.
+ *
+ * Solution: delete leaves repeatedly until the non-system subtree is gone.
+ * Each pass removes rows that have no remaining children — every pass
+ * promotes new leaves, so the loop terminates in O(tree depth) iterations.
  */
 export async function wipeUserData(db: DBAdapter): Promise<void> {
-  await db.execute('PRAGMA foreign_keys = OFF');
-  try {
-    await db.execute('BEGIN TRANSACTION');
-    try {
-      await db.execute('DELETE FROM assignments');
-      await db.execute('DELETE FROM items');
-      await db.execute('DELETE FROM view_filters');
-      await db.execute('DELETE FROM view_sections');
-      await db.execute('DELETE FROM view_columns');
-      await db.execute('DELETE FROM views');
-      await db.execute('DELETE FROM conditions');
-      await db.execute('DELETE FROM actions');
-      await db.execute('DELETE FROM categories WHERE is_system = 0');
-      await db.execute('COMMIT');
-    } catch (e) {
-      await db.execute('ROLLBACK').catch(() => {});
-      throw e;
-    }
-  } finally {
-    await db.execute('PRAGMA foreign_keys = ON').catch(() => {});
+  // Child tables first — all these cascade-delete rows, but be explicit.
+  await db.execute('DELETE FROM assignments');
+  await db.execute('DELETE FROM items');
+  await db.execute('DELETE FROM view_filters');
+  await db.execute('DELETE FROM view_sections');
+  await db.execute('DELETE FROM view_columns');
+  await db.execute('DELETE FROM views');
+  await db.execute('DELETE FROM conditions');
+  await db.execute('DELETE FROM actions');
+
+  // Categories: leaf-first passes. Bounded loop for safety (>>> max tree depth).
+  for (let i = 0; i < 20; i++) {
+    const result = await db.execute(
+      `DELETE FROM categories
+        WHERE is_system = 0
+          AND id NOT IN (
+            SELECT DISTINCT parent_id FROM categories
+             WHERE parent_id IS NOT NULL
+          )`
+    );
+    if (result.rowsAffected === 0) break;
   }
 }
 
