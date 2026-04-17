@@ -15,6 +15,7 @@ export function App() {
   const [viewName, setViewName] = useState<string | null>(null);
   const [itemCount, setItemCount] = useState(0);
   const [categoryCount, setCategoryCount] = useState(0);
+  const [splashDismissed, setSplashDismissed] = useState(false);
 
   // Cmd+Shift+C opens the Category Manager
   useEffect(() => {
@@ -28,6 +29,18 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Any key / click dismisses the splash once boot is ready
+  useEffect(() => {
+    if (splashDismissed) return;
+    const dismiss = () => setSplashDismissed(true);
+    window.addEventListener('keydown', dismiss);
+    window.addEventListener('mousedown', dismiss);
+    return () => {
+      window.removeEventListener('keydown', dismiss);
+      window.removeEventListener('mousedown', dismiss);
+    };
+  }, [splashDismissed]);
+
   if (boot.kind === 'error') {
     return (
       <div className="fatal">
@@ -37,8 +50,17 @@ export function App() {
     );
   }
 
-  if (boot.kind === 'loading') {
-    return <SplashScreen message="LOADING DATABASE…" />;
+  // Splash sticks around until (a) boot is ready AND (b) user presses a key / clicks.
+  const showSplash = boot.kind === 'loading' || !splashDismissed;
+  if (showSplash) {
+    return (
+      <SplashScreen
+        message={
+          boot.kind === 'loading' ? 'LOADING DATABASE…' : 'PRESS ANY KEY'
+        }
+        ready={boot.kind === 'ready'}
+      />
+    );
   }
 
   return (

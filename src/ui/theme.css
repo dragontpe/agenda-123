@@ -1175,6 +1175,14 @@ button {
   border: var(--border);
 }
 
+.splash-message-ready {
+  animation: splash-blink 1s step-end infinite;
+}
+
+@keyframes splash-blink {
+  50% { opacity: 0.35; }
+}
+
 /* ── Fatal error ───────────────────────────────────────── */
 
 .fatal {
