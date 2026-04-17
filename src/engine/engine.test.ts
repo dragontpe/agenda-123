@@ -45,9 +45,11 @@ function findAssignment(itemId: number, categoryName: string) {
 }
 
 // ─── 1. Canonical auto-categorization ─────────────────────────────────────
+// NB: Category names must match text EXACTLY — no suffix stripping in Phase 0
+// (per locked decision). "Call" (not "Calls") so it matches "Call" in text.
 
-test('1. "Call Dave about budget" auto-assigns Calls, Dave, Budget', async () => {
-  createCategory(db, { name: 'Calls' });
+test('1. "Call Dave about budget" auto-assigns Call, Dave, Budget', async () => {
+  createCategory(db, { name: 'Call' });
   createCategory(db, { name: 'Dave' });
   createCategory(db, { name: 'Budget' });
 
@@ -55,7 +57,7 @@ test('1. "Call Dave about budget" auto-assigns Calls, Dave, Budget', async () =>
   await engine.processItem(itemId, textChange);
 
   const names = assignedNames(itemId);
-  expect(names).toContain('Calls');
+  expect(names).toContain('Call');
   expect(names).toContain('Dave');
   expect(names).toContain('Budget');
 });
@@ -63,18 +65,18 @@ test('1. "Call Dave about budget" auto-assigns Calls, Dave, Budget', async () =>
 // ─── 2. Text edit drops conditional ───────────────────────────────────────
 
 test('2. Editing text to remove keyword drops conditional assignment', async () => {
-  createCategory(db, { name: 'Calls' });
+  createCategory(db, { name: 'Call' });
   createCategory(db, { name: 'Dave' });
 
   const itemId = createItem(db, 'Call Dave');
   await engine.processItem(itemId, textChange);
-  expect(assignedNames(itemId)).toContain('Calls');
+  expect(assignedNames(itemId)).toContain('Call');
   expect(assignedNames(itemId)).toContain('Dave');
 
   updateItemText(db, itemId, 'Email Dave');
   await engine.processItem(itemId, textChange);
 
-  expect(assignedNames(itemId)).not.toContain('Calls');
+  expect(assignedNames(itemId)).not.toContain('Call');
   expect(assignedNames(itemId)).toContain('Dave');
 });
 
@@ -372,21 +374,41 @@ test('14. Exclusive siblings: explicit wins over conditional', async () => {
 });
 
 // ─── 15. Circular reference detection ─────────────────────────────────────
+// True oscillation needs mutually-toggling CONDITIONS, not actions.
+// Actions just cascade linearly and terminate. Conditions re-fire on state
+// change, which is how the original Agenda's !Circular Reference! would trip.
+//
+// A: conditionally assigned when B is assigned
+// B: conditionally assigned when A is NOT assigned
+// Starting: neither assigned →
+//   B fires (A not assigned) → B added →
+//   A fires (B assigned)     → A added →
+//   B drops (A is now assigned) →
+//   A drops (B no longer assigned) →
+//   B fires again (A not assigned) → SEEN → !Circular Reference!
 
-test('15. Circular chain flags item into !Circular Reference!', async () => {
-  // A's action assigns B; B's action unassigns A → oscillation
+test('15. Oscillating profile conditions trip !Circular Reference!', async () => {
   const catA = createCategory(db, { name: 'CatA', match_name: false });
   const catB = createCategory(db, { name: 'CatB', match_name: false });
-  addAssignAction(db, catA, catB);
-  // Insert unassign action B → A (using raw SQL since helper doesn't cover it)
-  db.prepare(
-    `INSERT INTO actions (source_category_id, action_type, target_category_id)
-     VALUES (?, 'unassign', ?)`
-  ).run(catB, catA);
+
+  addProfileCondition(db, {
+    target_category_id: catA,
+    test_category_id: catB,
+    test_operator: 'assigned',
+  });
+  addProfileCondition(db, {
+    target_category_id: catB,
+    test_category_id: catA,
+    test_operator: 'not_assigned',
+  });
 
   const itemId = createItem(db, 'Oscillator');
-  addAssignment(db, itemId, catA, true);
-  await engine.processItem(itemId, [{ kind: 'assigned', categoryId: catA }]);
+  // Kick the dep graph — signal that catA's assignment state is in play.
+  // (It isn't assigned yet; this enqueues conditions that depend on catA,
+  //  namely B. B's condition fires because A is not assigned.)
+  await engine.processItem(itemId, [
+    { kind: 'unassigned', categoryId: catA },
+  ]);
 
   expect(assignedNames(itemId)).toContain('!Circular Reference!');
 });
