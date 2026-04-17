@@ -657,24 +657,33 @@ export async function deleteActionRecord(
 /**
  * Nuke everything the user created: items, assignments, user categories,
  * conditions, actions, views. Leaves system categories intact. Caller is
- * responsible for re-seeding and rebuilding the engine's dep index.
+ * responsible for re-seeding (or not) and rebuilding the engine's dep index.
+ *
+ * SQLite DELETE with foreign keys + composite PKs can be finicky inside a
+ * transaction if PRAGMA foreign_keys is ON. We disable foreign-key checks for
+ * the duration of the wipe so the deletes succeed regardless of row order.
  */
 export async function wipeUserData(db: DBAdapter): Promise<void> {
-  await db.execute('BEGIN TRANSACTION');
+  await db.execute('PRAGMA foreign_keys = OFF');
   try {
-    await db.execute('DELETE FROM assignments');
-    await db.execute('DELETE FROM items');
-    await db.execute('DELETE FROM view_filters');
-    await db.execute('DELETE FROM view_sections');
-    await db.execute('DELETE FROM view_columns');
-    await db.execute('DELETE FROM views');
-    await db.execute('DELETE FROM conditions');
-    await db.execute('DELETE FROM actions');
-    await db.execute('DELETE FROM categories WHERE is_system = 0');
-    await db.execute('COMMIT');
-  } catch (e) {
-    await db.execute('ROLLBACK').catch(() => {});
-    throw e;
+    await db.execute('BEGIN TRANSACTION');
+    try {
+      await db.execute('DELETE FROM assignments');
+      await db.execute('DELETE FROM items');
+      await db.execute('DELETE FROM view_filters');
+      await db.execute('DELETE FROM view_sections');
+      await db.execute('DELETE FROM view_columns');
+      await db.execute('DELETE FROM views');
+      await db.execute('DELETE FROM conditions');
+      await db.execute('DELETE FROM actions');
+      await db.execute('DELETE FROM categories WHERE is_system = 0');
+      await db.execute('COMMIT');
+    } catch (e) {
+      await db.execute('ROLLBACK').catch(() => {});
+      throw e;
+    }
+  } finally {
+    await db.execute('PRAGMA foreign_keys = ON').catch(() => {});
   }
 }
 

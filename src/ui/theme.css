@@ -1138,6 +1138,94 @@ button {
   cursor: not-allowed;
 }
 
+/* ── Reset dialog ──────────────────────────────────────── */
+
+.reset-modal {
+  width: min(520px, calc(100vw - 48px));
+  background: var(--bg);
+  border: var(--border-blue-thick);
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.reset-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.reset-warning {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--yellow);
+  border: var(--border);
+  font-family: var(--mono);
+  font-size: var(--size-small);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  text-align: center;
+}
+
+.reset-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: var(--border-blue);
+  border-radius: 0;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--mono);
+  color: var(--ink);
+}
+
+.reset-choice:hover {
+  background: var(--yellow);
+  border-color: var(--ink);
+}
+
+.reset-choice-title {
+  font-size: var(--size-body);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--blue);
+}
+
+.reset-choice:hover .reset-choice-title {
+  color: var(--ink);
+}
+
+.reset-choice-hint {
+  font-size: var(--size-small);
+  color: var(--ink-dim);
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.reset-choice:hover .reset-choice-hint {
+  color: var(--ink);
+}
+
+.reset-choice-empty .reset-choice-title {
+  color: var(--red);
+}
+
+.reset-choice-cancel {
+  border-color: var(--ink-faint);
+  margin-top: 4px;
+}
+
+.reset-choice-cancel .reset-choice-title {
+  color: var(--ink-dim);
+}
+
 /* ── Splash screen ─────────────────────────────────────── */
 
 .splash-screen {
