@@ -36,6 +36,23 @@ your category names and synonyms and auto-assigns **Call**, **Dave**, and
 Edit the item to `Email Dave`. On the next processing pass, the `Call` tag
 drops on its own. Conditional assignments are alive; they track the text.
 
+### Natural-language date parsing
+
+Type `Call Dave tomorrow at 3pm` or `Ship v2 April 22` and the *when* date
+gets set automatically — without stripping the phrase from your text.
+Supported: `today`, `tomorrow`, `yesterday`, `tonight`, `next Tuesday`,
+`last Friday`, `in 2 weeks`, `3 days ago`, ISO dates (`2026-06-30`),
+MM/DD, month-name dates, `at 3pm` / `10am` times.
+
+Items with a *when* date get a blue chip (e.g. `TOMORROW 3PM`, `WED`,
+`APR 22`). Overdue items turn red until marked done.
+
+### Datebook view
+
+A pre-seeded view that buckets items by their when-date into **Overdue**,
+**Today**, **Tomorrow**, **This Week**, **Later**, **Someday**. Same items
+as Inbox, but lensed by time.
+
 ### Reverse query on view entry
 
 When you type into a sectioned view (say, the `Dave` section under the
@@ -47,17 +64,28 @@ One item, two kinds of membership, visually distinct.
 
 ### The declarative cascade
 
-- **Conditions** pull items into categories. Attach a condition like
-  "item is assigned to Project X" to `High Priority`, and every Project X
-  item conditionally joins High Priority.
-- **Actions** push from a category when an item enters it. Attach an
-  action like "assign Rebecca" to `Project X`, and every new Project X
-  item gets Rebecca explicitly. Remove Project X and Rebecca stays; the
-  action was a one-time push.
-- **Exclusive siblings** auto-drop the old assignment when a new one
-  lands. Priority > High/Medium/Low can only hold one at a time.
-- **Oscillation detection** flags circular rule definitions into a
-  system `!Circular Reference!` category instead of hanging forever.
+Four kinds of conditions:
+
+- **Text match** — `(pattern)` against item text, with full operator grammar
+  (`;` OR, `,` AND, `!` NOT, `~` case-sensitive, `?*()` wildcards)
+- **Profile** — "item is/isn't assigned to category X"
+- **Date range** — "item's when/entry/done date is inside/outside `start..end`"
+- **Numeric range** — "value on numeric category X is inside/outside `min..max`"
+
+Actions push from a category when an item enters it:
+
+- **Assign** / **Unassign** another category (explicit, survives condition drops)
+- **Discard** (route to Trash)
+
+Two structural invariants:
+
+- **Exclusive siblings** auto-drop the old assignment when a new one lands.
+  Priority > High/Medium/Low can only hold one at a time.
+- **Oscillation detection** flags circular rule definitions into a system
+  `!Circular Reference!` category instead of hanging forever.
+
+Numeric and date categories hold per-item **values** (not just membership).
+Set them inline via the category picker on any item row.
 
 ### Sectioned views with per-section entry
 
@@ -95,22 +123,30 @@ On first launch you get a seeded starter set:
 
 - Sample categories: `Call`, `Meet`, `Email`, `Buy`, `Dave`, `Sarah`,
   `Budget`, `Today`, `Tomorrow`, plus exclusive `Priority > High/Medium/Low`
-- Four views: `Inbox`, `Calls`, `People`, `Priority`
+- Five views: `Inbox`, `Datebook`, `Calls`, `People`, `Priority`
 - Empty item list
 
-Try typing these into the Inbox and watch what happens:
+Try typing these into the Inbox and watch:
 
 ```
-Call Dave about budget
-Meet Sarah tomorrow about the budget
+Call Dave tomorrow at 3pm
+Meet Sarah next Tuesday about the budget
 Phone Dave
 Buy fish for dinner
+Ship v2 April 22
+Fix bug yesterday
 ```
 
-Flip to **People** to see the same items re-grouped by who they mention.
-Flip to **Priority** to see the section structure (empty until you assign
-priorities — click any item, use the picker to set High, then repeat with
-Medium to watch exclusive-sibling enforcement).
+Flip to **Datebook** and the same items re-group: the bug sits in *Overdue*
+(red chip), today/tomorrow entries land in the right buckets, April 22 goes
+to *Later*, plain notes go to *Someday*.
+
+Flip to **People** for grouping by who they mention.
+
+Flip to **Priority** — empty until you click an item, open the picker
+(`⌘⇧C` isn't the picker — clicking an item row opens it), and pick a
+priority. Pick another and watch exclusive-sibling enforcement drop the
+previous one.
 
 ### Keyboard shortcuts
 
@@ -126,9 +162,17 @@ Medium to watch exclusive-sibling enforcement).
 ### Category Manager (`⌘⇧C`)
 
 Full CRUD on the category tree. Name, short name, synonyms (semicolon-
-separated in *Also match*), exclusive-children flag, Initiative override.
+separated in *Also match*), exclusive-children flag, Initiative override,
+and a **type** toggle on the add form:
+
+- `std` — standard membership-only category (the default)
+- `#` — numeric (holds a number value per item)
+- `@` — date (holds a date value per item)
+- `txt` — unindexed (holds free text per item)
+
 Each category has inline **Conditions** and **Actions** editors — add a
-text match, a profile condition, or an assign/unassign/discard action.
+text match, profile, **date range**, or **numeric range** condition, or
+an assign/unassign/discard action.
 
 Every save triggers a full re-evaluation pass over every item, so rule
 edits ripple through existing data live.
@@ -221,31 +265,39 @@ doesn't collide with your other projects).
 
 ## Status
 
-**v0.1.0 — April 2026.**
+**v0.2.0 — April 2026.**
 
 What works end-to-end:
 
 - ✅ Auto-categorization via text matching (conditional tags)
 - ✅ Reverse query via section entry (explicit tags)
-- ✅ Category Manager with inline Conditions/Actions editor
+- ✅ Category Manager with inline Conditions/Actions editor (text, profile, date, numeric)
 - ✅ Exclusive sibling enforcement
 - ✅ Cascade (conditions → actions → explicit assignments)
-- ✅ Four seeded sample views (Inbox/Calls/People/Priority)
-- ✅ Category picker for re-categorizing existing items
+- ✅ Five seeded sample views (Inbox / Datebook / Calls / People / Priority)
+- ✅ Category picker for re-categorizing existing items, with inline numeric + date value editors
+- ✅ Natural-language date parsing in item text (today, tomorrow, next Tuesday, in 2 weeks, ISO, month-names, am/pm)
+- ✅ When-date column on item rows (today/tomorrow/weekday/date chips; red for overdue)
+- ✅ Datebook view (Overdue / Today / Tomorrow / This Week / Later / Someday)
+- ✅ Numeric + date range conditions in the rule engine
+- ✅ Numeric / date / unindexed category types (beyond the default standard)
 - ✅ Done state, trash, reset (to samples or empty)
 - ✅ Splash screen with "press any key" dismiss
-- ✅ 24 unit/integration tests, dep-graph engine
+- ✅ 45 unit/integration tests (24 engine + 21 date-parser)
 
-Explicit non-goals for v1:
+Still deferred (post-v0.2):
 
+- ❌ Editing an existing item's text in the UI (only tags editable via picker today)
+- ❌ Recurring dates (`every Thursday`)
+- ❌ Ordinal phrases (`the 23rd`)
+- ❌ Working-days math / skip-weekends
+- ❌ "Beginning of" / "End of" phrases
+- ❌ Custom date categories in the rule editor (built-in when/entry/done only)
 - ❌ Macro language (.MAC from the original)
 - ❌ .DEF import parser DSL
 - ❌ Multi-user / cloud sync
 - ❌ Mobile
 - ❌ Print subsystem
-- ❌ Date parsing (`next Tuesday` / `in 2 weeks` — planned for v0.2)
-- ❌ Numeric conditions (planned for v0.2)
-- ❌ Datebook view (planned for v0.2)
 
 ---
 
