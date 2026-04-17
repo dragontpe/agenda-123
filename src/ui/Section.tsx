@@ -45,8 +45,8 @@ export function Section({
     <section className="section-block">
       {showHeader && (
         <h2 className="section-header">
-          <span className="section-dot">●</span>
-          {label}
+          <span className="section-label">{label}</span>
+          <span className="section-filler" aria-hidden="true" />
           <span className="section-count">{items.length}</span>
         </h2>
       )}

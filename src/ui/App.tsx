@@ -72,13 +72,7 @@ export function App() {
               </button>
             </>
           )}
-          <span className="status">
-            {boot.kind === 'loading'
-              ? 'loading'
-              : boot.seeded
-              ? 'seeded'
-              : 'ready'}
-          </span>
+          {boot.kind === 'loading' && <span className="status">loading</span>}
         </div>
       </header>
       <main className="main">
