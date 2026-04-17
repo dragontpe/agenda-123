@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { DBAdapter } from '../engine/db-adapter.js';
 import type { RuleEngine } from '../engine/index.js';
+import { RulePanel } from './RulePanel.js';
 import {
   createCategoryRecord,
   deleteCategoryRecord,
@@ -365,6 +366,13 @@ export function CategoryManager({ db, engine, onClose, onChanged }: Props) {
                     {busy ? 'saving…' : 'Save'}
                   </button>
                 </div>
+
+                <RulePanel
+                  db={db}
+                  engine={engine}
+                  category={selected}
+                  onChanged={onChanged}
+                />
               </>
             )}
           </section>

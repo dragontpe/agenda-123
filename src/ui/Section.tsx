@@ -10,6 +10,7 @@ interface Props {
   busy: boolean;
   onSubmit: (text: string, sectionCategoryId: number | null) => Promise<void>;
   onEdit: (item: ItemWithAssignments) => void;
+  onToggleDone: (id: number, done: boolean) => void;
   onTrash: (id: number) => void;
 }
 
@@ -21,6 +22,7 @@ export function Section({
   busy,
   onSubmit,
   onEdit,
+  onToggleDone,
   onTrash,
 }: Props) {
   const [draft, setDraft] = useState('');
@@ -50,7 +52,13 @@ export function Section({
       )}
       <ul className="item-list">
         {items.map((it) => (
-          <ItemRow key={it.id} item={it} onEdit={onEdit} onTrash={onTrash} />
+          <ItemRow
+            key={it.id}
+            item={it}
+            onEdit={onEdit}
+            onToggleDone={onToggleDone}
+            onTrash={onTrash}
+          />
         ))}
         <li className="section-entry">
           <span className="entry-prompt" aria-hidden="true">

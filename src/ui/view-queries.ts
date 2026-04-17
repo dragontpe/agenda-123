@@ -282,6 +282,25 @@ export async function trashItem(db: DBAdapter, itemId: number): Promise<void> {
   );
 }
 
+/** Toggle an item's done state. Sets done_date to now, or clears it. */
+export async function toggleDone(
+  db: DBAdapter,
+  itemId: number,
+  done: boolean
+): Promise<void> {
+  if (done) {
+    await db.execute(
+      'UPDATE items SET done_date = unixepoch(), updated_at = unixepoch() WHERE id = ?',
+      [itemId]
+    );
+  } else {
+    await db.execute(
+      'UPDATE items SET done_date = NULL, updated_at = unixepoch() WHERE id = ?',
+      [itemId]
+    );
+  }
+}
+
 // ─── Category picker support ───────────────────────────────────────────────
 
 export interface PickerCategory {
@@ -502,6 +521,161 @@ export async function listActiveItemIds(db: DBAdapter): Promise<number[]> {
     [SYSTEM_CATEGORIES.TRASH]
   );
   return rows.map((r) => r.id);
+}
+
+// ─── Conditions & Actions CRUD (Category Manager) ─────────────────────────
+
+export interface ConditionRecord {
+  id: number;
+  target_category_id: number;
+  condition_type: 'text' | 'assignment' | 'date' | 'numeric';
+  pattern: string | null;
+  scope: 'item' | 'note' | 'both';
+  test_category_id: number | null;
+  test_category_name: string | null;
+  test_operator: 'assigned' | 'not_assigned' | null;
+}
+
+export async function listConditionsFor(
+  db: DBAdapter,
+  categoryId: number
+): Promise<ConditionRecord[]> {
+  const rows = await db.select<{
+    id: number;
+    target_category_id: number;
+    condition_type: 'text' | 'assignment' | 'date' | 'numeric';
+    pattern: string | null;
+    scope: 'item' | 'note' | 'both' | null;
+    test_category_id: number | null;
+    test_category_name: string | null;
+    test_operator: 'assigned' | 'not_assigned' | null;
+  }>(
+    `SELECT c.id, c.target_category_id, c.condition_type, c.pattern, c.scope,
+            c.test_category_id, tc.name as test_category_name, c.test_operator
+       FROM conditions c
+       LEFT JOIN categories tc ON tc.id = c.test_category_id
+      WHERE c.target_category_id = ?
+      ORDER BY c.sort_order, c.id`,
+    [categoryId]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    target_category_id: r.target_category_id,
+    condition_type: r.condition_type,
+    pattern: r.pattern,
+    scope: r.scope ?? 'item',
+    test_category_id: r.test_category_id,
+    test_category_name: r.test_category_name,
+    test_operator: r.test_operator,
+  }));
+}
+
+export async function addTextCondition(
+  db: DBAdapter,
+  target_category_id: number,
+  pattern: string,
+  scope: 'item' | 'note' | 'both' = 'item'
+): Promise<void> {
+  await db.execute(
+    `INSERT INTO conditions (target_category_id, condition_type, pattern, scope)
+     VALUES (?, 'text', ?, ?)`,
+    [target_category_id, pattern, scope]
+  );
+}
+
+export async function addAssignmentConditionRecord(
+  db: DBAdapter,
+  target_category_id: number,
+  test_category_id: number,
+  test_operator: 'assigned' | 'not_assigned'
+): Promise<void> {
+  await db.execute(
+    `INSERT INTO conditions (target_category_id, condition_type,
+                             test_category_id, test_operator)
+     VALUES (?, 'assignment', ?, ?)`,
+    [target_category_id, test_category_id, test_operator]
+  );
+}
+
+export async function deleteCondition(db: DBAdapter, id: number): Promise<void> {
+  await db.execute('DELETE FROM conditions WHERE id = ?', [id]);
+}
+
+export interface ActionRecord {
+  id: number;
+  source_category_id: number;
+  action_type: 'assign' | 'unassign' | 'discard';
+  target_category_id: number | null;
+  target_category_name: string | null;
+}
+
+export async function listActionsFor(
+  db: DBAdapter,
+  sourceCategoryId: number
+): Promise<ActionRecord[]> {
+  const rows = await db.select<{
+    id: number;
+    source_category_id: number;
+    action_type: 'assign' | 'unassign' | 'discard';
+    target_category_id: number | null;
+    target_category_name: string | null;
+  }>(
+    `SELECT a.id, a.source_category_id, a.action_type, a.target_category_id,
+            tc.name as target_category_name
+       FROM actions a
+       LEFT JOIN categories tc ON tc.id = a.target_category_id
+      WHERE a.source_category_id = ?
+        AND a.action_type IN ('assign','unassign','discard')
+      ORDER BY a.sort_order, a.id`,
+    [sourceCategoryId]
+  );
+  return rows;
+}
+
+export async function addActionRecord(
+  db: DBAdapter,
+  source_category_id: number,
+  action_type: 'assign' | 'unassign' | 'discard',
+  target_category_id: number | null
+): Promise<void> {
+  await db.execute(
+    `INSERT INTO actions (source_category_id, action_type, target_category_id)
+     VALUES (?, ?, ?)`,
+    [source_category_id, action_type, target_category_id]
+  );
+}
+
+export async function deleteActionRecord(
+  db: DBAdapter,
+  id: number
+): Promise<void> {
+  await db.execute('DELETE FROM actions WHERE id = ?', [id]);
+}
+
+// ─── Dev: wipe user data ───────────────────────────────────────────────────
+
+/**
+ * Nuke everything the user created: items, assignments, user categories,
+ * conditions, actions, views. Leaves system categories intact. Caller is
+ * responsible for re-seeding and rebuilding the engine's dep index.
+ */
+export async function wipeUserData(db: DBAdapter): Promise<void> {
+  await db.execute('BEGIN TRANSACTION');
+  try {
+    await db.execute('DELETE FROM assignments');
+    await db.execute('DELETE FROM items');
+    await db.execute('DELETE FROM view_filters');
+    await db.execute('DELETE FROM view_sections');
+    await db.execute('DELETE FROM view_columns');
+    await db.execute('DELETE FROM views');
+    await db.execute('DELETE FROM conditions');
+    await db.execute('DELETE FROM actions');
+    await db.execute('DELETE FROM categories WHERE is_system = 0');
+    await db.execute('COMMIT');
+  } catch (e) {
+    await db.execute('ROLLBACK').catch(() => {});
+    throw e;
+  }
 }
 
 /**

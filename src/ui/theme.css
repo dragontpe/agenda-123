@@ -78,6 +78,17 @@ html, body, #root {
   border-color: var(--accent);
 }
 
+.titlebar-btn-subtle {
+  border-style: dashed;
+  color: var(--fg-faint);
+}
+
+.titlebar-btn-subtle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  border-style: solid;
+}
+
 .brand {
   font-weight: 600;
   letter-spacing: 0.3px;
@@ -260,23 +271,47 @@ html, body, #root {
 
 .item-row {
   display: grid;
-  grid-template-columns: 20px 1fr auto 20px;
+  grid-template-columns: 22px 1fr auto 20px;
   align-items: center;
   gap: 12px;
   padding: 10px 0;
   border-bottom: 1px solid var(--border);
 }
 
-.item-row.done {
+.item-row.done .item-text {
   color: var(--fg-faint);
   text-decoration: line-through;
 }
 
-.item-marker {
+.item-row.done .tag {
+  opacity: 0.5;
+}
+
+.item-check {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--bg-pane);
+  cursor: pointer;
   font-family: var(--font-mono);
-  color: var(--fg-faint);
-  font-size: 13px;
-  text-align: center;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--bg-pane);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.item-check:hover {
+  border-color: var(--accent);
+}
+
+.item-check.checked {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-pane);
 }
 
 .item-text {
@@ -749,6 +784,130 @@ html, body, #root {
 .manager-delete:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* ── Rule panel (conditions / actions) ─────────────────── */
+
+.rule-panel {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px dashed var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.rule-section h3 {
+  margin: 0 0 8px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--fg);
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.rule-help {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11px;
+  color: var(--fg-faint);
+  font-style: italic;
+}
+
+.rule-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.rule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  margin-bottom: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.rule-desc {
+  flex: 1;
+}
+
+.rule-delete {
+  background: transparent;
+  border: none;
+  color: var(--fg-faint);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.rule-delete:hover {
+  color: var(--accent);
+}
+
+.rule-empty {
+  color: var(--fg-faint);
+  font-size: 12px;
+  font-style: italic;
+  padding: 4px 10px;
+}
+
+.rule-add-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.rule-add-row select,
+.rule-add-row input {
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 4px 6px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  background: var(--bg-pane);
+  color: var(--fg);
+  outline: none;
+}
+
+.rule-add-row input {
+  min-width: 160px;
+  flex: 1;
+}
+
+.rule-add-row select:focus,
+.rule-add-row input:focus {
+  border-color: var(--accent-dim);
+}
+
+.rule-add-btn {
+  width: 26px;
+  height: 26px;
+  background: var(--accent);
+  color: var(--bg-pane);
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.rule-add-btn:disabled {
+  background: var(--border-strong);
+  cursor: not-allowed;
 }
 
 /* ── Fatal ─────────────────────────────────────────────── */

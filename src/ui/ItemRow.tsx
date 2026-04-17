@@ -3,19 +3,28 @@ import type { ItemWithAssignments } from './view-queries.js';
 interface Props {
   item: ItemWithAssignments;
   onEdit?: (item: ItemWithAssignments) => void;
+  onToggleDone?: (id: number, done: boolean) => void;
   onTrash?: (id: number) => void;
 }
 
-export function ItemRow({ item, onEdit, onTrash }: Props) {
+export function ItemRow({ item, onEdit, onToggleDone, onTrash }: Props) {
   const done = item.done_date !== null;
   return (
     <li
       className={`item-row ${done ? 'done' : ''} ${onEdit ? 'clickable' : ''}`}
       onClick={() => onEdit?.(item)}
     >
-      <span className="item-marker" aria-hidden="true">
-        {done ? '!!' : '·'}
-      </span>
+      <button
+        className={`item-check ${done ? 'checked' : ''}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleDone?.(item.id, !done);
+        }}
+        aria-label={done ? 'Mark not done' : 'Mark done'}
+        title={done ? 'Mark not done' : 'Mark done'}
+      >
+        {done ? '✓' : ''}
+      </button>
       <span className="item-text">{item.text}</span>
       <span className="item-tags">
         {item.assignments.map((a) => (
@@ -29,7 +38,7 @@ export function ItemRow({ item, onEdit, onTrash }: Props) {
           </span>
         ))}
       </span>
-      {onTrash && !done && (
+      {onTrash && (
         <button
           className="item-trash"
           onClick={(e) => {

@@ -9,6 +9,7 @@ import {
   listCategoriesFlat,
   listViews,
   setItemAssignment,
+  toggleDone,
   trashItem,
   type ItemWithAssignments,
   type PickerCategory,
@@ -77,6 +78,11 @@ export function MainView({ db, engine }: Props) {
     await refresh();
   };
 
+  const handleToggleDone = async (id: number, done: boolean) => {
+    await toggleDone(db, id, done);
+    await refresh();
+  };
+
   const openPicker = async (item: ItemWithAssignments) => {
     if (pickerCategories.length === 0) {
       const cats = await listCategoriesFlat(db);
@@ -126,6 +132,7 @@ export function MainView({ db, engine }: Props) {
               busy={busy}
               onSubmit={handleSubmit}
               onEdit={openPicker}
+              onToggleDone={handleToggleDone}
               onTrash={handleTrash}
             />
           ))

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { CategoryManager } from './CategoryManager.js';
 import { useBoot } from './hooks/useBoot.js';
 import { MainView } from './MainView.js';
+import { seedIfEmpty } from './seed.js';
+import { wipeUserData } from './view-queries.js';
 
 export function App() {
   const boot = useBoot();
@@ -35,13 +37,33 @@ export function App() {
         <span className="brand">Agenda 123</span>
         <div className="titlebar-right">
           {boot.kind === 'ready' && (
-            <button
-              className="titlebar-btn"
-              onClick={() => setManagerOpen(true)}
-              title="Categories (⌘⇧C)"
-            >
-              Categories
-            </button>
+            <>
+              <button
+                className="titlebar-btn"
+                onClick={() => setManagerOpen(true)}
+                title="Categories (⌘⇧C)"
+              >
+                Categories
+              </button>
+              <button
+                className="titlebar-btn titlebar-btn-subtle"
+                onClick={async () => {
+                  if (
+                    !confirm(
+                      'Reset all data? All items, categories, and views will be restored to the sample defaults.'
+                    )
+                  )
+                    return;
+                  await wipeUserData(boot.db);
+                  await seedIfEmpty(boot.db);
+                  await boot.engine.rebuildDependencyIndex();
+                  setRefreshKey((k) => k + 1);
+                }}
+                title="Reset all data to sample defaults"
+              >
+                Reset
+              </button>
+            </>
           )}
           <span className="status">
             {boot.kind === 'loading'
