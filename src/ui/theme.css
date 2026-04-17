@@ -1,0 +1,72 @@
+/* Agenda 123 — base theme
+ * Phase 1 aesthetic: flat, keyboard-first. Skeuo pass comes in Phase 4.
+ */
+
+:root {
+  --bg: #f5f1e8;
+  --bg-pane: #ffffff;
+  --fg: #1a1a1a;
+  --fg-muted: #6b665a;
+  --accent: #8b0000;
+  --border: #d4cfc0;
+  --font-mono: 'SF Mono', Menlo, Consolas, monospace;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: var(--font-ui);
+  color: var(--fg);
+  background: var(--bg);
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  background: var(--bg-pane);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.brand {
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.status {
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.main {
+  flex: 1;
+  padding: 24px;
+  overflow: auto;
+}
+
+.placeholder {
+  max-width: 600px;
+  color: var(--fg-muted);
+  line-height: 1.6;
+}
+
+.fatal {
+  padding: 32px;
+  color: var(--accent);
+  font-family: var(--font-mono);
+}

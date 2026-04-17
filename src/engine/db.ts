@@ -1,10 +1,10 @@
-// Agenda 123 — DB access helpers
-// Wraps better-sqlite3 for the test harness. In Tauri we'll swap this for tauri-plugin-sql.
+// Agenda 123 — test harness CRUD helpers
+//
+// Thin wrappers over DBAdapter for the test suite. Production code in the
+// React/Tauri app won't use these — it will call the adapter directly or go
+// through feature-specific query modules.
 
-import Database from 'better-sqlite3';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import type { DBAdapter } from './db-adapter.js';
 import type {
   Assignment,
   Category,
@@ -13,44 +13,39 @@ import type {
   Item,
 } from './types.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-
-export type DB = Database.Database;
-
-export function createTestDB(): DB {
-  const db = new Database(':memory:');
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  const schema = readFileSync(join(__dirname, 'schema.sql'), 'utf8');
-  db.exec(schema);
-  return db;
-}
-
 // ── Item access ────────────────────────────────────────────────────────────
 
-export function createItem(
-  db: DB,
+export async function createItem(
+  adapter: DBAdapter,
   text: string,
   note: string | null = null
-): number {
-  const stmt = db.prepare(
-    'INSERT INTO items (text, note, entry_date) VALUES (?, ?, unixepoch())'
+): Promise<number> {
+  const r = await adapter.execute(
+    'INSERT INTO items (text, note, entry_date) VALUES (?, ?, unixepoch())',
+    [text, note]
   );
-  const result = stmt.run(text, note);
-  return Number(result.lastInsertRowid);
+  return r.lastInsertId;
 }
 
-export function getItem(db: DB, id: number): Item | null {
-  const row = db.prepare('SELECT * FROM items WHERE id = ?').get(id) as
-    | (Item & Record<string, unknown>)
-    | undefined;
-  return row ?? null;
+export async function getItem(
+  adapter: DBAdapter,
+  id: number
+): Promise<Item | null> {
+  const rows = await adapter.select<Item>('SELECT * FROM items WHERE id = ?', [
+    id,
+  ]);
+  return rows[0] ?? null;
 }
 
-export function updateItemText(db: DB, id: number, text: string): void {
-  db.prepare(
-    'UPDATE items SET text = ?, updated_at = unixepoch() WHERE id = ?'
-  ).run(text, id);
+export async function updateItemText(
+  adapter: DBAdapter,
+  id: number,
+  text: string
+): Promise<void> {
+  await adapter.execute(
+    'UPDATE items SET text = ?, updated_at = unixepoch() WHERE id = ?',
+    [text, id]
+  );
 }
 
 // ── Category access ────────────────────────────────────────────────────────
@@ -67,38 +62,48 @@ export interface CreateCategoryOpts {
   initiative_override?: 'exact' | 'partial' | 'minimal';
 }
 
-export function createCategory(db: DB, opts: CreateCategoryOpts): number {
-  const stmt = db.prepare(`
-    INSERT INTO categories (name, short_name, also_match, parent_id, type,
-                            match_name, match_short, exclusive, initiative_override)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  const result = stmt.run(
-    opts.name,
-    opts.short_name ?? null,
-    opts.also_match ?? null,
-    opts.parent_id ?? 1, // default under MAIN
-    opts.type ?? 'standard',
-    opts.match_name === false ? 0 : 1,
-    opts.match_short === false ? 0 : 1,
-    opts.exclusive ? 1 : 0,
-    opts.initiative_override ?? null
+export async function createCategory(
+  adapter: DBAdapter,
+  opts: CreateCategoryOpts
+): Promise<number> {
+  const r = await adapter.execute(
+    `INSERT INTO categories (name, short_name, also_match, parent_id, type,
+                             match_name, match_short, exclusive, initiative_override)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      opts.name,
+      opts.short_name ?? null,
+      opts.also_match ?? null,
+      opts.parent_id ?? 1, // default under MAIN
+      opts.type ?? 'standard',
+      opts.match_name === false ? 0 : 1,
+      opts.match_short === false ? 0 : 1,
+      opts.exclusive ? 1 : 0,
+      opts.initiative_override ?? null,
+    ]
   );
-  return Number(result.lastInsertRowid);
+  return r.lastInsertId;
 }
 
-export function getCategory(db: DB, id: number): Category | null {
-  const row = db
-    .prepare('SELECT * FROM categories WHERE id = ?')
-    .get(id) as Record<string, unknown> | undefined;
+export async function getCategory(
+  adapter: DBAdapter,
+  id: number
+): Promise<Category | null> {
+  const rows = await adapter.select<Record<string, unknown>>(
+    'SELECT * FROM categories WHERE id = ?',
+    [id]
+  );
+  const row = rows[0];
   if (!row) return null;
   return rowToCategory(row);
 }
 
-export function listCategories(db: DB): Category[] {
-  const rows = db
-    .prepare('SELECT * FROM categories ORDER BY sort_order, id')
-    .all() as Record<string, unknown>[];
+export async function listCategories(
+  adapter: DBAdapter
+): Promise<Category[]> {
+  const rows = await adapter.select<Record<string, unknown>>(
+    'SELECT * FROM categories ORDER BY sort_order, id'
+  );
   return rows.map(rowToCategory);
 }
 
@@ -122,10 +127,14 @@ function rowToCategory(row: Record<string, unknown>): Category {
 
 // ── Assignment access ──────────────────────────────────────────────────────
 
-export function getAssignments(db: DB, itemId: number): Assignment[] {
-  const rows = db
-    .prepare('SELECT * FROM assignments WHERE item_id = ?')
-    .all(itemId) as Record<string, unknown>[];
+export async function getAssignments(
+  adapter: DBAdapter,
+  itemId: number
+): Promise<Assignment[]> {
+  const rows = await adapter.select<Record<string, unknown>>(
+    'SELECT * FROM assignments WHERE item_id = ?',
+    [itemId]
+  );
   return rows.map((r) => ({
     item_id: r.item_id as number,
     category_id: r.category_id as number,
@@ -136,17 +145,16 @@ export function getAssignments(db: DB, itemId: number): Assignment[] {
   }));
 }
 
-export function getAssignmentsWithNames(
-  db: DB,
+export async function getAssignmentsWithNames(
+  adapter: DBAdapter,
   itemId: number
-): (Assignment & { categoryName: string })[] {
-  const rows = db
-    .prepare(
-      `SELECT a.*, c.name as categoryName
+): Promise<(Assignment & { categoryName: string })[]> {
+  const rows = await adapter.select<Record<string, unknown>>(
+    `SELECT a.*, c.name as categoryName
        FROM assignments a JOIN categories c ON c.id = a.category_id
-       WHERE a.item_id = ?`
-    )
-    .all(itemId) as Record<string, unknown>[];
+      WHERE a.item_id = ?`,
+    [itemId]
+  );
   return rows.map((r) => ({
     item_id: r.item_id as number,
     category_id: r.category_id as number,
@@ -158,70 +166,72 @@ export function getAssignmentsWithNames(
   }));
 }
 
-export function isAssigned(
-  db: DB,
+export async function isAssigned(
+  adapter: DBAdapter,
   itemId: number,
   categoryId: number
-): boolean {
-  const row = db
-    .prepare(
-      'SELECT 1 FROM assignments WHERE item_id = ? AND category_id = ?'
-    )
-    .get(itemId, categoryId);
-  return row !== undefined;
+): Promise<boolean> {
+  const rows = await adapter.select(
+    'SELECT 1 as ok FROM assignments WHERE item_id = ? AND category_id = ?',
+    [itemId, categoryId]
+  );
+  return rows.length > 0;
 }
 
-export function addAssignment(
-  db: DB,
+export async function addAssignment(
+  adapter: DBAdapter,
   itemId: number,
   categoryId: number,
   explicit: boolean
-): void {
-  db.prepare(
+): Promise<void> {
+  await adapter.execute(
     `INSERT INTO assignments (item_id, category_id, explicit)
      VALUES (?, ?, ?)
      ON CONFLICT(item_id, category_id) DO UPDATE SET
-       explicit = CASE WHEN excluded.explicit = 1 THEN 1 ELSE assignments.explicit END`
-  ).run(itemId, categoryId, explicit ? 1 : 0);
+       explicit = CASE WHEN excluded.explicit = 1 THEN 1 ELSE assignments.explicit END`,
+    [itemId, categoryId, explicit ? 1 : 0]
+  );
 }
 
-export function removeAssignment(
-  db: DB,
+export async function removeAssignment(
+  adapter: DBAdapter,
   itemId: number,
   categoryId: number
-): void {
-  db.prepare(
-    'DELETE FROM assignments WHERE item_id = ? AND category_id = ?'
-  ).run(itemId, categoryId);
+): Promise<void> {
+  await adapter.execute(
+    'DELETE FROM assignments WHERE item_id = ? AND category_id = ?',
+    [itemId, categoryId]
+  );
 }
 
-// Returns ancestor IDs of a category (not including the category itself), rootward
-export function getAncestors(db: DB, categoryId: number): number[] {
-  const rows = db
-    .prepare(
-      `WITH RECURSIVE ancestors(id, parent_id) AS (
-         SELECT id, parent_id FROM categories WHERE id = ?
-         UNION ALL
-         SELECT c.id, c.parent_id FROM categories c
-           JOIN ancestors a ON c.id = a.parent_id
-       )
-       SELECT id FROM ancestors WHERE id != ?`
-    )
-    .all(categoryId, categoryId) as { id: number }[];
+/** Returns ancestor IDs of a category (not including itself), rootward. */
+export async function getAncestors(
+  adapter: DBAdapter,
+  categoryId: number
+): Promise<number[]> {
+  const rows = await adapter.select<{ id: number }>(
+    `WITH RECURSIVE ancestors(id, parent_id) AS (
+       SELECT id, parent_id FROM categories WHERE id = ?
+       UNION ALL
+       SELECT c.id, c.parent_id FROM categories c
+         JOIN ancestors a ON c.id = a.parent_id
+     )
+     SELECT id FROM ancestors WHERE id != ?`,
+    [categoryId, categoryId]
+  );
   return rows.map((r) => r.id);
 }
 
 // ── Condition / Action access ──────────────────────────────────────────────
 
-export function listConditionsForCategory(
-  db: DB,
+export async function listConditionsForCategory(
+  adapter: DBAdapter,
   categoryId: number
-): Condition[] {
-  const rows = db
-    .prepare(
-      'SELECT * FROM conditions WHERE target_category_id = ? ORDER BY sort_order, id'
-    )
-    .all(categoryId) as Record<string, unknown>[];
+): Promise<Condition[]> {
+  const rows = await adapter.select<Record<string, unknown>>(
+    'SELECT * FROM conditions WHERE target_category_id = ? ORDER BY sort_order, id',
+    [categoryId]
+  );
   return rows.map(rowToCondition);
 }
 
@@ -235,8 +245,7 @@ function rowToCondition(row: Record<string, unknown>): Condition {
     initiative_override:
       (row.initiative_override as Condition['initiative_override']) ?? null,
     test_category_id: (row.test_category_id as number | null) ?? null,
-    test_operator:
-      (row.test_operator as Condition['test_operator']) ?? null,
+    test_operator: (row.test_operator as Condition['test_operator']) ?? null,
     date_field: (row.date_field as Condition['date_field']) ?? null,
     date_category_id: (row.date_category_id as number | null) ?? null,
     range_start: (row.range_start as string | null) ?? null,
@@ -249,33 +258,31 @@ function rowToCondition(row: Record<string, unknown>): Condition {
   };
 }
 
-export function addProfileCondition(
-  db: DB,
+export async function addProfileCondition(
+  adapter: DBAdapter,
   opts: {
     target_category_id: number;
     test_category_id: number;
     test_operator: 'assigned' | 'not_assigned';
   }
-): number {
-  const result = db
-    .prepare(
-      `INSERT INTO conditions (target_category_id, condition_type,
-                               test_category_id, test_operator)
-       VALUES (?, 'assignment', ?, ?)`
-    )
-    .run(opts.target_category_id, opts.test_category_id, opts.test_operator);
-  return Number(result.lastInsertRowid);
+): Promise<number> {
+  const r = await adapter.execute(
+    `INSERT INTO conditions (target_category_id, condition_type,
+                             test_category_id, test_operator)
+     VALUES (?, 'assignment', ?, ?)`,
+    [opts.target_category_id, opts.test_category_id, opts.test_operator]
+  );
+  return r.lastInsertId;
 }
 
-export function listActionsForCategory(
-  db: DB,
+export async function listActionsForCategory(
+  adapter: DBAdapter,
   sourceCategoryId: number
-): Action[] {
-  const rows = db
-    .prepare(
-      'SELECT * FROM actions WHERE source_category_id = ? ORDER BY sort_order, id'
-    )
-    .all(sourceCategoryId) as Record<string, unknown>[];
+): Promise<Action[]> {
+  const rows = await adapter.select<Record<string, unknown>>(
+    'SELECT * FROM actions WHERE source_category_id = ? ORDER BY sort_order, id',
+    [sourceCategoryId]
+  );
   return rows.map((r) => ({
     id: r.id as number,
     source_category_id: r.source_category_id as number,
@@ -286,65 +293,62 @@ export function listActionsForCategory(
   }));
 }
 
-export function addAssignAction(
-  db: DB,
+export async function addAssignAction(
+  adapter: DBAdapter,
   sourceCategoryId: number,
   targetCategoryId: number
-): number {
-  const result = db
-    .prepare(
-      `INSERT INTO actions (source_category_id, action_type, target_category_id)
-       VALUES (?, 'assign', ?)`
-    )
-    .run(sourceCategoryId, targetCategoryId);
-  return Number(result.lastInsertRowid);
+): Promise<number> {
+  const r = await adapter.execute(
+    `INSERT INTO actions (source_category_id, action_type, target_category_id)
+     VALUES (?, 'assign', ?)`,
+    [sourceCategoryId, targetCategoryId]
+  );
+  return r.lastInsertId;
 }
 
 // ── View access (minimal, for Phase 0 reverse-query test) ──────────────────
 
-export function createView(
-  db: DB,
+export async function createView(
+  adapter: DBAdapter,
   opts: {
     name: string;
     filters?: { category_id: number; include?: boolean }[];
     sections?: { category_id: number }[];
   }
-): number {
-  const result = db
-    .prepare(`INSERT INTO views (name, type) VALUES (?, 'standard')`)
-    .run(opts.name);
-  const viewId = Number(result.lastInsertRowid);
+): Promise<number> {
+  const r = await adapter.execute(
+    `INSERT INTO views (name, type) VALUES (?, 'standard')`,
+    [opts.name]
+  );
+  const viewId = r.lastInsertId;
 
-  if (opts.filters) {
-    for (const f of opts.filters) {
-      db.prepare(
-        `INSERT INTO view_filters (view_id, category_id, include, filter_type)
-         VALUES (?, ?, ?, 'assignment')`
-      ).run(viewId, f.category_id, f.include === false ? 0 : 1);
-    }
+  for (const f of opts.filters ?? []) {
+    await adapter.execute(
+      `INSERT INTO view_filters (view_id, category_id, include, filter_type)
+       VALUES (?, ?, ?, 'assignment')`,
+      [viewId, f.category_id, f.include === false ? 0 : 1]
+    );
   }
 
-  if (opts.sections) {
-    for (const s of opts.sections) {
-      db.prepare(
-        `INSERT INTO view_sections (view_id, category_id) VALUES (?, ?)`
-      ).run(viewId, s.category_id);
-    }
+  for (const s of opts.sections ?? []) {
+    await adapter.execute(
+      `INSERT INTO view_sections (view_id, category_id) VALUES (?, ?)`,
+      [viewId, s.category_id]
+    );
   }
 
   return viewId;
 }
 
-export function getViewFilters(
-  db: DB,
+export async function getViewFilters(
+  adapter: DBAdapter,
   viewId: number
-): { category_id: number; include: boolean }[] {
-  const rows = db
-    .prepare(
-      `SELECT category_id, include FROM view_filters
-       WHERE view_id = ? AND filter_type = 'assignment'`
-    )
-    .all(viewId) as Record<string, unknown>[];
+): Promise<{ category_id: number; include: boolean }[]> {
+  const rows = await adapter.select<Record<string, unknown>>(
+    `SELECT category_id, include FROM view_filters
+      WHERE view_id = ? AND filter_type = 'assignment'`,
+    [viewId]
+  );
   return rows.map((r) => ({
     category_id: r.category_id as number,
     include: Boolean(r.include),

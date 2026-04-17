@@ -3,20 +3,20 @@
 //
 // Maps "what changed" → "which target categories need re-evaluation."
 
-import type { DB } from './db.js';
+import type { DBAdapter } from './db-adapter.js';
 
 export interface DependencyIndex {
-  /** Categories whose text patterns examine item.text (name/short/also_match or text cond with scope item|both). */
+  /** Categories whose text patterns examine item.text. */
   byTextChange: Set<number>;
-  /** Categories with text conditions scoped to item.note (scope note|both). */
+  /** Categories with text conditions scoped to item.note. */
   byNoteChange: Set<number>;
   /** test_category_id → set of target category IDs whose conditions test it. */
   byAssignmentChange: Map<number, Set<number>>;
   /** source_category_id → set of target category IDs its actions can touch. */
   byActionSource: Map<number, Set<number>>;
-  /** date field name → set of target category IDs with date conditions on it. */
+  /** date field name → target categories with date conditions on it. */
   byDateField: Map<string, Set<number>>;
-  /** numeric_category_id → set of target categories with numeric conditions referencing it. */
+  /** numeric_category_id → target categories with numeric conditions on it. */
   byNumericCategory: Map<number, Set<number>>;
 }
 
@@ -29,7 +29,9 @@ function add<K>(map: Map<K, Set<number>>, key: K, value: number): void {
   set.add(value);
 }
 
-export function buildDependencyIndex(db: DB): DependencyIndex {
+export async function buildDependencyIndex(
+  adapter: DBAdapter
+): Promise<DependencyIndex> {
   const index: DependencyIndex = {
     byTextChange: new Set(),
     byNoteChange: new Set(),
@@ -39,20 +41,17 @@ export function buildDependencyIndex(db: DB): DependencyIndex {
     byNumericCategory: new Map(),
   };
 
-  // Category-level text matching (name/short/also_match)
-  const cats = db
-    .prepare(
-      `SELECT id, match_name, match_short, name, short_name, also_match
-       FROM categories`
-    )
-    .all() as Array<{
+  const cats = await adapter.select<{
     id: number;
     match_name: number;
     match_short: number;
     name: string;
     short_name: string | null;
     also_match: string | null;
-  }>;
+  }>(
+    `SELECT id, match_name, match_short, name, short_name, also_match
+       FROM categories`
+  );
 
   for (const c of cats) {
     const hasNameMatch = c.match_name === 1 && c.name.length > 0;
@@ -63,14 +62,7 @@ export function buildDependencyIndex(db: DB): DependencyIndex {
     }
   }
 
-  // Conditions — text/assignment/date/numeric
-  const conds = db
-    .prepare(
-      `SELECT id, target_category_id, condition_type, scope,
-              test_category_id, date_field, date_category_id, numeric_category_id
-       FROM conditions`
-    )
-    .all() as Array<{
+  const conds = await adapter.select<{
     id: number;
     target_category_id: number;
     condition_type: 'text' | 'assignment' | 'date' | 'numeric';
@@ -79,7 +71,11 @@ export function buildDependencyIndex(db: DB): DependencyIndex {
     date_field: string | null;
     date_category_id: number | null;
     numeric_category_id: number | null;
-  }>;
+  }>(
+    `SELECT id, target_category_id, condition_type, scope,
+            test_category_id, date_field, date_category_id, numeric_category_id
+       FROM conditions`
+  );
 
   for (const k of conds) {
     if (k.condition_type === 'text') {
@@ -96,16 +92,13 @@ export function buildDependencyIndex(db: DB): DependencyIndex {
     }
   }
 
-  // Actions — source_category → targets
-  const actions = db
-    .prepare(
-      `SELECT source_category_id, target_category_id FROM actions
-       WHERE target_category_id IS NOT NULL`
-    )
-    .all() as Array<{
+  const actions = await adapter.select<{
     source_category_id: number;
     target_category_id: number;
-  }>;
+  }>(
+    `SELECT source_category_id, target_category_id FROM actions
+      WHERE target_category_id IS NOT NULL`
+  );
 
   for (const a of actions) {
     add(index.byActionSource, a.source_category_id, a.target_category_id);
