@@ -1,35 +1,16 @@
-import { useEffect, useState } from 'react';
-import { TauriSqlAdapter } from '../engine/adapters/tauri-sql.js';
-import { createEngine, type RuleEngine } from '../engine/index.js';
-import type { DBAdapter } from '../engine/db-adapter.js';
-
-interface BootState {
-  db: DBAdapter;
-  engine: RuleEngine;
-  categoryCount: number;
-}
+import { useBoot } from './hooks/useBoot.js';
+import { MainView } from './MainView.js';
 
 export function App() {
-  const [boot, setBoot] = useState<BootState | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const boot = useBoot();
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const db = await TauriSqlAdapter.open('sqlite:agenda.db');
-        const engine = createEngine(db, { defaultInitiative: 'partial' });
-        const rows = await db.select<{ n: number }>(
-          'SELECT COUNT(*) as n FROM categories'
-        );
-        setBoot({ db, engine, categoryCount: rows[0]?.n ?? 0 });
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      }
-    })();
-  }, []);
-
-  if (error) {
-    return <div className="fatal">DB init failed: {error}</div>;
+  if (boot.kind === 'error') {
+    return (
+      <div className="fatal">
+        <div className="fatal-title">Boot failed</div>
+        <pre>{boot.message}</pre>
+      </div>
+    );
   }
 
   return (
@@ -37,14 +18,19 @@ export function App() {
       <header className="titlebar">
         <span className="brand">Agenda 123</span>
         <span className="status">
-          {boot ? `${boot.categoryCount} categories loaded` : 'loading…'}
+          {boot.kind === 'loading'
+            ? 'loading…'
+            : boot.seeded
+            ? 'sample data seeded'
+            : 'ready'}
         </span>
       </header>
       <main className="main">
-        <div className="placeholder">
-          <p>Phase 1a scaffold — rule engine + Tauri shell wired up.</p>
-          <p>Next: Main View, Category Manager, sample data.</p>
-        </div>
+        {boot.kind === 'ready' ? (
+          <MainView db={boot.db} engine={boot.engine} />
+        ) : (
+          <div className="placeholder">Loading database…</div>
+        )}
       </main>
     </div>
   );

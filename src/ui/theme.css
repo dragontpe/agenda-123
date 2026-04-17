@@ -1,16 +1,25 @@
-/* Agenda 123 — base theme
- * Phase 1 aesthetic: flat, keyboard-first. Skeuo pass comes in Phase 4.
+/* Agenda 123 — Phase 1 theme.
+ * Flat, keyboard-first. Skeuo pass comes in Phase 4.
  */
 
 :root {
   --bg: #f5f1e8;
   --bg-pane: #ffffff;
+  --bg-input: #fffef7;
   --fg: #1a1a1a;
   --fg-muted: #6b665a;
+  --fg-faint: #a39e90;
   --accent: #8b0000;
+  --accent-dim: #b84a4a;
+  --tag-explicit-bg: #e8dfc5;
+  --tag-explicit-fg: #3a3529;
+  --tag-conditional-bg: #f2ecdb;
+  --tag-conditional-fg: #6b665a;
   --border: #d4cfc0;
-  --font-mono: 'SF Mono', Menlo, Consolas, monospace;
+  --border-strong: #b5ae9c;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --font-ui: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+  --font-text: 'Iowan Old Style', 'Hoefler Text', Georgia, serif;
 }
 
 * {
@@ -24,6 +33,7 @@ html, body, #root {
   font-family: var(--font-ui);
   color: var(--fg);
   background: var(--bg);
+  -webkit-font-smoothing: antialiased;
 }
 
 .app {
@@ -32,41 +42,209 @@ html, body, #root {
   height: 100vh;
 }
 
+/* ── Titlebar ──────────────────────────────────────────── */
+
 .titlebar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 16px;
+  padding: 10px 18px;
   background: var(--bg-pane);
   border-bottom: 1px solid var(--border);
   font-size: 13px;
+  -webkit-app-region: drag;
 }
 
 .brand {
   font-weight: 600;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.3px;
 }
 
 .status {
   color: var(--fg-muted);
   font-family: var(--font-mono);
   font-size: 11px;
+  -webkit-app-region: no-drag;
 }
+
+/* ── Main pane ─────────────────────────────────────────── */
 
 .main {
   flex: 1;
-  padding: 24px;
   overflow: auto;
 }
 
 .placeholder {
-  max-width: 600px;
+  padding: 32px;
   color: var(--fg-muted);
-  line-height: 1.6;
 }
+
+.main-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* ── Entry row ─────────────────────────────────────────── */
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 24px;
+  background: var(--bg-input);
+  border-bottom: 1px solid var(--border);
+}
+
+.entry-prompt {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 600;
+}
+
+.entry-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-family: var(--font-text);
+  font-size: 17px;
+  color: var(--fg);
+  padding: 4px 0;
+}
+
+.entry-input::placeholder {
+  color: var(--fg-faint);
+  font-style: italic;
+}
+
+/* ── View body ─────────────────────────────────────────── */
+
+.view-body {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 24px 24px;
+}
+
+.empty-state {
+  color: var(--fg-muted);
+  padding: 24px 0;
+}
+
+.empty-state em {
+  color: var(--accent);
+  font-style: italic;
+}
+
+.item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── Item row ──────────────────────────────────────────── */
+
+.item-row {
+  display: grid;
+  grid-template-columns: 20px 1fr auto 20px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.item-row.done {
+  color: var(--fg-faint);
+  text-decoration: line-through;
+}
+
+.item-marker {
+  font-family: var(--font-mono);
+  color: var(--fg-faint);
+  font-size: 13px;
+  text-align: center;
+}
+
+.item-text {
+  font-family: var(--font-text);
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.item-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.tag-explicit {
+  background: var(--tag-explicit-bg);
+  color: var(--tag-explicit-fg);
+  font-weight: 500;
+}
+
+.tag-conditional {
+  background: var(--tag-conditional-bg);
+  color: var(--tag-conditional-fg);
+  font-style: italic;
+}
+
+.tag sup {
+  font-size: 9px;
+  margin-left: 2px;
+  opacity: 0.6;
+}
+
+.item-trash {
+  background: transparent;
+  border: none;
+  color: var(--fg-faint);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 6px;
+  border-radius: 3px;
+}
+
+.item-trash:hover {
+  color: var(--accent);
+  background: rgba(139, 0, 0, 0.08);
+}
+
+/* ── Fatal ─────────────────────────────────────────────── */
 
 .fatal {
   padding: 32px;
   color: var(--accent);
   font-family: var(--font-mono);
+}
+
+.fatal-title {
+  font-size: 16px;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.fatal pre {
+  white-space: pre-wrap;
+  font-size: 12px;
+  color: var(--fg-muted);
+  background: var(--bg-pane);
+  padding: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
 }
